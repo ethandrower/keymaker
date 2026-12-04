@@ -12,10 +12,10 @@ codebase.
   column per environment, differing rows highlighted), plus a **Cleanup** view of
   suspected-unused keys. Variables are **grouped by label** and show their
   **scope** (all targets, or a per-target override).
-- **Auth** — **one key** (`KEYMAKER_KEY`). Paste it to log into the UI, or send it
-  as `Authorization: Bearer <key>` from agents/CLIs. Everyone who has it is an
-  admin. No per-agent tokens, no scopes, no external identity provider. Rotate by
-  changing the env var.
+- **Auth** — people sign in with an emailed one-time code (`ADMIN_EMAILS` /
+  `MEMBER_EMAILS`) and keep their own tokens in a private **My Tokens**
+  environment; machines use the shared `KEYMAKER_KEY` (shared data only) or a
+  person's own `kmu_` key. See [Auth](#auth-people-sign-in-by-email-code-machines-use-keys).
 - **Stack** — Django + DRF, Postgres, server-rendered templates + HTMX/Alpine.
 
 ## Two clients (`client/`)
@@ -71,17 +71,47 @@ docker compose exec web python manage.py test vars
 | `DATABASE_URL` | Postgres connection string |
 | `KEYMAKER_BASE_URL` | Public URL, used as the CSRF trusted origin in production |
 | `KEYMAKER_MANAGED_KEYS` | Keys never synced/edited (default `DATABASE_URL,REDIS_URL`) |
+| `ADMIN_EMAILS` / `MEMBER_EMAILS` / `KEYMAKER_ALLOW_KEY_LOGIN` | Who signs in by email code; see Auth |
+| `MAILGUN_ACCESS_KEY` / `MAILGUN_SERVER_NAME` | Sends sign-in codes and personal expiry alerts (console backend when unset) |
 | `KEYMAKER_SLACK_WEBHOOK_URL` | Incoming webhook for credential expiry alerts (or use the two below) |
 | `KEYMAKER_SLACK_BOT_TOKEN` / `KEYMAKER_SLACK_CHANNEL` | Bot token + channel id for expiry alerts via `chat.postMessage` |
 
-## Auth — one key
+## Auth: people sign in by email code, machines use keys
 
-There is a single secret, `KEYMAKER_KEY`. It logs you into the UI (paste it as the
-password) and authenticates agents/CLIs as `Authorization: Bearer <key>`. Everyone
-who holds it has full read/write/admin access. To rotate, change the env var and
-restart. (Trade-off: no per-agent revocation or scoping — deliberately simple for
-an internal tool. If you ever need per-user accountability, add an identity layer
-in front; the code path is intentionally minimal.)
+**People** sign in the Deft platform way (the DeftTrust pattern): enter your work
+email at `/accounts/login/`, receive a one-time code (django-allauth Login by
+Code, sent via Mailgun), enter it. No password, no signup. Codes last 5 minutes,
+3 tries, rate-limited; sessions last 90 days and roll while you use the app.
+
+| Var | Who |
+| --- | --- |
+| `ADMIN_EMAILS` | Read **and change** shared environments and credentials |
+| `MEMBER_EMAILS` | Read shared environments; change only their own tokens |
+| `KEYMAKER_ALLOW_KEY_LOGIN` | `1` keeps the old paste-the-key UI login on (transition) |
+
+The lists are configuration, re-checked on every request: removing an address
+signs that person out and disables their API keys. An empty `ADMIN_EMAILS` means
+email sign-in is off and the old key login stays on, so a deploy cannot lock
+anyone out.
+
+**My Tokens.** Every signed-in person has a private environment for their own
+API tokens (Atlassian, GitHub...). Nobody else can see it: not other people, not
+admins, not the shared `KEYMAKER_KEY`, not the REST API. Tracking a personal
+token's expiry makes a private credential, alerted by email to its owner only.
+In code, `Environment.objects` / `Variable.objects` / `Credential.objects`
+return shared rows only; personal rows need `all_objects.visible_to(user)`.
+
+**Personal API keys** (`kmu_…`, issued on the API Keys page, shown once, stored
+hashed) act as their owner over MCP, including their own tokens:
+
+```bash
+claude mcp add --transport http keymaker https://keymaker.citemed.com/mcp \
+  -H "Authorization: Bearer kmu_..."
+```
+
+**Machines.** `KEYMAKER_KEY` still authenticates the sync and drift clients and
+shared agent connections as a "team" principal that sees shared environments
+only. The REST API takes the shared key or an admin's personal key.
 
 ## Variable scope & labels
 
