@@ -20,12 +20,75 @@ class AppUser(models.Model):
         return self.username
 
 
+# --- personal vs shared ------------------------------------------------------
+# A person's own tokens (their Atlassian API token, their GitHub PAT) live in an
+# environment they own. Nobody else sees it: not other people, not admins, not
+# the shared KEYMAKER_KEY the sync and drift clients use.
+#
+# The rule is enforced by the managers, and the safe direction is the default:
+# `Model.objects` returns SHARED rows only, so every lookup written before
+# personal environments existed (and any written carelessly after) cannot reach
+# someone's personal token. Reaching personal rows takes an explicit
+# `Model.all_objects.visible_to(user)`. `all_objects` is the default manager only
+# so that related managers (env.variables) and FK access work unfiltered once an
+# environment has already been authorised.
+
+
+def _visible_q(user, owner_field):
+    shared = Q(**{f"{owner_field}__isnull": True})
+    if user is None or getattr(user, "pk", None) is None:
+        return shared
+    return shared | Q(**{owner_field: user})
+
+
+class EnvironmentQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        return self.filter(_visible_q(user, "owner"))
+
+    def personal_of(self, user):
+        return self.filter(owner=user)
+
+
+class SharedEnvironmentManager(models.Manager.from_queryset(EnvironmentQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().filter(owner__isnull=True)
+
+
+class VariableQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        return self.filter(_visible_q(user, "environment__owner"))
+
+
+class SharedVariableManager(models.Manager.from_queryset(VariableQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().filter(environment__owner__isnull=True)
+
+
+class CredentialQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        return self.filter(_visible_q(user, "private_to"))
+
+
+class SharedCredentialManager(models.Manager.from_queryset(CredentialQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().filter(private_to__isnull=True)
+
+
 class Environment(models.Model):
     """A named set of variables (e.g. staging, production, dev-ethan)."""
 
     KIND_SHARED = "shared"
     KIND_LOCAL = "local"
-    KIND_CHOICES = [(KIND_SHARED, "Shared server"), (KIND_LOCAL, "Local devs only")]
+    KIND_PERSONAL = "personal"
+    KIND_CHOICES = [(KIND_SHARED, "Shared server"), (KIND_LOCAL, "Local devs only"),
+                    (KIND_PERSONAL, "Personal")]
+    PERSONAL_SLUG_PREFIX = "personal-"
+
+    all_objects = EnvironmentQuerySet.as_manager()
+    objects = SharedEnvironmentManager()
+    # Set = a person's private environment, visible to them alone.
+    owner = models.ForeignKey("AppUser", null=True, blank=True, on_delete=models.CASCADE,
+                              related_name="personal_environments")
 
     slug = models.SlugField(max_length=80, unique=True)
     name = models.CharField(max_length=120)
@@ -42,9 +105,24 @@ class Environment(models.Model):
 
     class Meta:
         ordering = ["name"]
+        default_manager_name = "all_objects"
 
     def __str__(self):
         return self.name
+
+    @property
+    def is_personal(self):
+        return self.owner_id is not None
+
+    @classmethod
+    def personal_for(cls, user):
+        """The user's own environment, created on first use."""
+        env, _ = cls.all_objects.get_or_create(
+            owner=user, archived=False,
+            defaults={"slug": f"{cls.PERSONAL_SLUG_PREFIX}{user.pk}", "name": "My Tokens",
+                      "kind": cls.KIND_PERSONAL,
+                      "description": "Private to you: no one else, and no shared key, can read it."})
+        return env
 
     def bump_revision(self):
         Environment.objects.filter(pk=self.pk).update(
@@ -86,6 +164,9 @@ class Target(models.Model):
 class Variable(models.Model):
     """A single key/value within an environment. Value is encrypted at rest."""
 
+    all_objects = VariableQuerySet.as_manager()
+    objects = SharedVariableManager()
+
     environment = models.ForeignKey(Environment, related_name="variables", on_delete=models.CASCADE)
     key = models.CharField(max_length=255)
     value_encrypted = models.BinaryField()
@@ -102,6 +183,10 @@ class Variable(models.Model):
     # Free-text label for visually sectioning variables within an environment
     # (e.g. "Django app", "Mail", "Scraping"). Blank = unlabeled.
     label = models.CharField(max_length=80, blank=True)
+    # The issued token this value is a copy of, when it is one we track for expiry.
+    credential = models.ForeignKey(
+        "Credential", null=True, blank=True, on_delete=models.SET_NULL, related_name="variables",
+    )
     updated_by = models.CharField(max_length=150, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -123,6 +208,7 @@ class Variable(models.Model):
 
     class Meta:
         ordering = ["label", "key"]
+        default_manager_name = "all_objects"
         # One ACTIVE variable per (key, scope); archived rows may repeat. Two partial
         # constraints because NULL targets are "distinct" in a plain unique index.
         constraints = [
@@ -223,6 +309,118 @@ class IgnoredKey(models.Model):
     @property
     def scope_label(self) -> str:
         return self.target_label or "All targets"
+
+
+class Credential(models.Model):
+    """An issued token or key that expires: the thing you have to go and rotate.
+
+    One Atlassian API token is routinely pasted into several env vars, a
+    Bitbucket pipeline and somebody's ~/.trinity/config.yaml. Expiry belongs to
+    the token, not to each copy, so it is tracked once here. Copies Keymaker
+    holds are linked as Variables; copies it doesn't hold are named in
+    `used_in`. Stores no secret value of its own.
+    """
+
+    all_objects = CredentialQuerySet.as_manager()
+    objects = SharedCredentialManager()
+
+    name = models.CharField(max_length=160)
+    # Set = a personal credential: shown to, and alerted to, this person only.
+    private_to = models.ForeignKey("AppUser", null=True, blank=True, on_delete=models.CASCADE,
+                                   related_name="private_credentials")
+    provider = models.CharField(max_length=40, blank=True)   # key into credentials.PROVIDERS
+    owner = models.CharField(max_length=150, blank=True, help_text="Whose account issued it")
+    rotate_url = models.URLField(max_length=500, blank=True, help_text="Page where it is regenerated")
+    scopes = models.TextField(blank=True, help_text="Scopes / permissions to tick when re-issuing")
+    used_in = models.TextField(blank=True, help_text="Places outside Keymaker that hold a copy")
+    notes = models.TextField(blank=True)
+    issued_on = models.DateField(null=True, blank=True)
+    expires_on = models.DateField(null=True, blank=True, help_text="Blank = does not expire")
+    lifetime_days = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Lifetime of a re-issued token; pre-fills the next expiry")
+    warn_days = models.PositiveIntegerField(default=14)
+    # Which alert stage was last announced, so the daily job posts on change, not every day.
+    alerted_stage = models.CharField(max_length=16, blank=True)
+    alerted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.CharField(max_length=150, blank=True)
+    archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = [models.F("expires_on").asc(nulls_last=True), "name"]
+        default_manager_name = "all_objects"
+
+    def __str__(self):
+        return self.name
+
+    def days_left(self, today=None):
+        if self.expires_on is None:
+            return None
+        return (self.expires_on - (today or timezone.localdate())).days
+
+
+class ApiKey(models.Model):
+    """A personal key for an agent or CLI (Claude Code's MCP connection) that
+    acts as one person: it reads what they can read, including their own
+    personal tokens, and nothing more. Only a digest is stored; the key is shown
+    once when it is issued."""
+
+    PREFIX = "kmu_"
+
+    user = models.ForeignKey(AppUser, on_delete=models.CASCADE, related_name="api_keys")
+    name = models.CharField(max_length=80, help_text="The tool holding it, e.g. claude-code-laptop")
+    key_digest = models.CharField(max_length=64, editable=False, unique=True)
+    key_prefix = models.CharField(max_length=12, editable=False)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} ({self.user})"
+
+    @staticmethod
+    def digest(key):
+        import hashlib
+        import hmac as _hmac
+
+        from django.conf import settings
+        return _hmac.new(settings.SECRET_KEY.encode(), key.encode(), hashlib.sha256).hexdigest()
+
+    def issue(self):
+        """Set a fresh key and return it. The caller shows it once."""
+        import secrets
+
+        key = self.PREFIX + secrets.token_urlsafe(32)
+        self.key_digest = self.digest(key)
+        self.key_prefix = key[:12]
+        return key
+
+    @classmethod
+    def authenticate(cls, key):
+        """The active key's owner, if they may still sign in; else None.
+
+        Looked up by digest (a keyed hash, so the index reveals nothing), and
+        the owner's allowlist entry is re-checked on every use: removing
+        someone from ADMIN_EMAILS / MEMBER_EMAILS disables their keys too.
+        """
+        if not key or not key.startswith(cls.PREFIX):
+            return None
+        match = cls.objects.filter(key_digest=cls.digest(key), active=True).select_related("user").first()
+        if match is None:
+            return None
+        from .auth import role_for
+        if role_for(match.user.email) is None:
+            return None
+        now = timezone.now()
+        if match.last_used_at is None or (now - match.last_used_at).total_seconds() > 60:
+            cls.objects.filter(pk=match.pk).update(last_used_at=now)
+        return match.user
 
 
 class AuditLog(models.Model):

@@ -5,3 +5,5 @@ psycopg[binary]==3.1.19
 gunicorn==22.0.0
 dj-database-url==2.1.0
 whitenoise==6.6.0
+django-allauth==65.19.2
+django-anymail[mailgun]==13.1

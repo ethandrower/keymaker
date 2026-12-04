@@ -20,14 +20,17 @@
   <header class="topbar">
     <a href="{% url 'home' %}" class="brand">🔐 Keymaker</a>
     <nav class="topnav">
+      {% if user and user.email %}<a href="{% url 'my_tokens' %}">My Tokens</a>{% endif %}
       <a href="{% url 'compare' %}">Compare</a>
       <a href="{% url 'cleanup' %}">Cleanup</a>
+      <a href="{% url 'credential_list' %}">Expiry{% if credentials_due %} <span class="nav-count" title="{{ credentials_due }} credential(s) expiring or expired">{{ credentials_due }}</span>{% endif %}</a>
       <a href="{% url 'audit_log' %}">Audit</a>
     </nav>
     <div class="spacer"></div>
     {% if user %}
       <span class="whoami">{{ user.display_name|default:user.username }}{% if user.is_admin %} · admin{% endif %}</span>
-      <a href="{% url 'logout' %}" class="btn-link">Sign out</a>
+      {% if user.email %}<a href="{% url 'api_keys' %}" class="btn-link" style="margin-right:12px">API Keys</a>{% endif %}
+      <a href="{% url 'logout' %}" class="btn-link">Sign Out</a>
     {% endif %}
   </header>
 

@@ -1,35 +1,17 @@
-{% load static %}<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in · Keymaker</title>
-  <link rel="stylesheet" href="{% static 'vars/app.css' %}">
-</head>
-<body class="login-body">
-  <div class="login-card">
-    <h1>🔐 Keymaker</h1>
-    <p class="muted">Environment &amp; secret management</p>
-
-    {% if messages %}
-      <ul class="messages">
-        {% for m in messages %}<li class="msg {{ m.tags }}">{{ m }}</li>{% endfor %}
-      </ul>
+{% extends "vars/login_base.html" %}
+{% block card %}
+  {% if email_signin %}
+    <a href="{% url 'account_login' %}" class="btn primary block">Sign In With Email</a>
+    <p class="muted small" style="margin:14px 0 4px">Or with the shared key</p>
+  {% endif %}
+  <form method="post" action="{% url 'login' %}">
+    {% csrf_token %}
+    {% if key_required %}
+      <input type="password" name="key" placeholder="Key" {% if not email_signin %}autofocus{% endif %}
+             class="block" style="width:100%;margin:8px 0;">
+    {% else %}
+      <p class="muted small">No key set: open access (set KEYMAKER_KEY).</p>
     {% endif %}
-
-    <form method="post" action="{% url 'login' %}">
-      {% csrf_token %}
-      {% if key_required %}
-        <input type="password" name="key" placeholder="Key" autofocus
-               class="block" style="width:100%;margin:8px 0;">
-      {% else %}
-        <p class="muted small">No key set — open access (set KEYMAKER_KEY).</p>
-      {% endif %}
-      <button type="submit" class="btn primary block">Enter</button>
-    </form>
-
-    <p class="muted small">The same key authenticates agents via
-      <code>Authorization: Bearer &lt;key&gt;</code>.</p>
-  </div>
-</body>
-</html>
+    <button type="submit" class="btn {% if email_signin %}secondary{% else %}primary{% endif %} block">Enter</button>
+  </form>
+{% endblock %}
