@@ -237,6 +237,9 @@ class FrontDoorTests(CredentialTestBase):
         self.assertFalse(Credential.objects.filter(name="x").exists())
 
     def test_api_due(self):
+        # The base fixture is pinned to TODAY; move it well clear of the real clock.
+        self.cred.expires_on = timezone.localdate() + dt.timedelta(days=60)
+        self.cred.save()
         Credential.objects.create(name="soon", expires_on=timezone.localdate() + dt.timedelta(days=2))
         resp = self.client.get("/api/v1/credentials?due=1", HTTP_AUTHORIZATION=f"Bearer {API_KEY}")
         self.assertEqual(resp.status_code, 200)
@@ -275,3 +278,104 @@ class FrontDoorTests(CredentialTestBase):
     def test_ui_requires_login(self):
         resp = self.client.get("/credentials/")
         self.assertEqual(resp.status_code, 302)
+
+
+ATL = "ATATT3xFfGF0abcdefghijklmnop"
+BBT = "ATCTT3xFfGN0abcdefghijklmnop"
+GH_FINE = "github" + "_pat_11ABC"
+
+
+class DetectionTests(CredentialTestBase):
+    """Keymaker names a token's issuer and rotate page from the token itself."""
+
+    def test_detect_by_prefix(self):
+        for value, want in [(ATL, "atlassian_api_token"), (BBT, "bitbucket_repo_token"),
+                            ("ATBB123", "bitbucket_app_password"),
+                            (GH_FINE, "github_pat"), ("ghp_abc", "github_classic_pat"),
+                            ("sk-ant-api03-x", ""), ("plain", "")]:
+            self.assertEqual(credentials.detect(value), want, value)
+
+    def test_detect_by_key_name_only_for_token_keys(self):
+        self.assertEqual(credentials.detect("legacy24chars", "JIRA_API_TOKEN"), "atlassian_api_token")
+        self.assertEqual(credentials.detect("x", "BITBUCKET_ACCESS_TOKEN"), "bitbucket_repo_token")
+        self.assertEqual(credentials.detect("https://citemed.atlassian.net", "JIRA_TOKEN"), "")
+        self.assertEqual(credentials.detect("citemed", "JIRA_SITE"), "")
+
+    def test_suggested_fields(self):
+        v = _var(self.staging, "TRINITY_TOKEN", ATL)
+        s = credentials.suggested_fields(v)
+        self.assertEqual(s["provider"], "atlassian_api_token")
+        self.assertEqual(s["rotate_url"], "https://id.atlassian.com/manage-profile/security/api-tokens")
+        self.assertEqual(s["name"], "Atlassian API token (TRINITY_TOKEN)")
+        self.assertEqual(s["lifetime_days"], 90)
+        # A repo token's page needs the repo name, so no half-filled link is offered.
+        self.assertEqual(credentials.suggested_fields(_var(self.staging, "BB_TOKEN", BBT))["rotate_url"], "")
+
+    def test_untracked_groups_one_token_across_environments(self):
+        _var(self.staging, "ATLASSIAN_TOKEN_NEW", ATL)
+        _var(self.local, "JIRA_API_TOKEN", ATL)
+        _var(self.staging, "GH", GH_FINE)
+        _var(self.staging, "SLACK_BOT_TOKEN", "xoxb-1")        # never expires: not flagged
+        rows = credentials.untracked()
+        self.assertEqual([r["provider"] for r in rows], ["atlassian_api_token", "github_pat"])
+        self.assertEqual(sorted(rows[0]["refs"]),
+                         ["localdev:JIRA_API_TOKEN", "staging:ATLASSIAN_TOKEN_NEW"])
+
+    def test_tracked_tokens_are_not_untracked(self):
+        v = _var(self.staging, "ATLASSIAN_TOKEN_NEW", ATL)
+        credentials.link(self.cred, "ethan", [v])
+        self.assertEqual(credentials.untracked(), [])
+
+    def test_save_fills_kind_and_link_from_the_token(self):
+        v = _var(self.staging, "TRINITY_TOKEN", ATL)
+        cred = credentials.save("ethan", {"expires_on": "2027-03-01", "_detect_from": v})
+        self.assertEqual(cred.provider, "atlassian_api_token")
+        self.assertEqual(cred.name, "Atlassian API token (TRINITY_TOKEN)")
+        self.assertEqual(cred.rotate_url, "https://id.atlassian.com/manage-profile/security/api-tokens")
+        self.assertEqual(cred.lifetime_days, 90)
+
+    def test_save_keeps_what_the_caller_typed(self):
+        v = _var(self.staging, "TRINITY_TOKEN", ATL)
+        cred = credentials.save("ethan", {"name": "Mine", "provider": "other", "_detect_from": v})
+        self.assertEqual((cred.name, cred.provider, cred.rotate_url), ("Mine", "other", ""))
+
+
+class DetectionFrontDoorTests(CredentialTestBase):
+    _call = FrontDoorTests._call
+    _login = FrontDoorTests._login
+
+    def test_ui_lists_untracked_and_prefills_the_form(self):
+        v = _var(self.staging, "TRINITY_TOKEN", ATL)
+        self._login()
+        page = self.client.get("/credentials/")
+        self.assertContains(page, "Untracked Tokens")
+        self.assertContains(page, f"/credentials/new?var={v.id}")
+        form = self.client.get(f"/credentials/new?var={v.id}")
+        self.assertContains(form, 'value="Atlassian API token (TRINITY_TOKEN)"')
+        self.assertContains(form, 'value="https://id.atlassian.com/manage-profile/security/api-tokens"')
+        self.assertContains(form, '<option value="atlassian_api_token" selected>')
+        env_page = self.client.get(f"/environments/{self.staging.slug}/")
+        self.assertContains(env_page, "⏱ Untracked")
+
+    def test_ui_post_fills_kind_from_the_linked_token(self):
+        v = _var(self.staging, "TRINITY_TOKEN", ATL)
+        self._login()
+        self.client.post("/credentials/new", {"name": "Trinity", "expires_on": "2027-03-01",
+                                              "link_var": [v.id]})
+        cred = Credential.objects.get(name="Trinity")
+        self.assertEqual(cred.provider, "atlassian_api_token")
+        self.assertEqual(list(cred.variables.all()), [v])
+
+    def test_mcp_lists_untracked_and_save_needs_only_link_and_expiry(self):
+        _var(self.staging, "TRINITY_TOKEN", ATL)
+        listed = self._call("keymaker_list_credentials", {})["structuredContent"]
+        self.assertEqual(listed["untracked_tokens"],
+                         [{"provider": "atlassian_api_token", "variables": ["staging:TRINITY_TOKEN"]}])
+        r = self._call("keymaker_save_credential",
+                       {"link": ["staging:TRINITY_TOKEN"], "expires_on": "2027-03-01"})
+        self.assertFalse(r.get("isError"), r)
+        data = r["structuredContent"]
+        self.assertEqual(data["provider"], "atlassian_api_token")
+        self.assertEqual(data["rotate_url"], "https://id.atlassian.com/manage-profile/security/api-tokens")
+        listed = self._call("keymaker_list_credentials", {})["structuredContent"]
+        self.assertEqual(listed["untracked_tokens"], [])

@@ -279,7 +279,10 @@ def _tool_list_credentials(args):
     today = timezone.localdate()
     creds = credentials.due(today) if args.get("due_only") else Credential.objects.filter(archived=False)
     return {"credentials": [credentials.describe(c, today) for c in creds],
-            "status_meanings": credentials.LABELS}
+            "status_meanings": credentials.LABELS,
+            # Expiring tokens (recognised by prefix) that no credential tracks yet.
+            "untracked_tokens": [{"provider": r["provider"], "variables": r["refs"]}
+                                 for r in credentials.untracked()]}
 
 
 def _tool_save_credential(args):
@@ -288,6 +291,8 @@ def _tool_save_credential(args):
                                  "lifetime_days", "warn_days") if k in args}
     try:
         variables = [credentials.resolve_ref(r) for r in (args.get("link") or [])]
+        if cred is None and variables:
+            data["_detect_from"] = variables[0]   # fills name, kind and rotate link from the token
         cred = credentials.save(MCP_ACTOR, data, cred=cred)
     except credentials.CredentialError as exc:
         raise ValueError(str(exc))
@@ -496,7 +501,11 @@ TOOLS = [
         "description": "Tracked credentials (API tokens, access tokens) and when they expire: "
                        "status, days left, the page to rotate each one at, the scopes it needs, "
                        "which variables hold it and where else it lives. No values. Pass "
-                       "due_only to see just the expiring and expired ones.",
+                       "due_only to see just the expiring and expired ones. Also lists "
+                       "untracked_tokens: variables whose value is an expiring token (Atlassian, "
+                       "Bitbucket, GitHub, recognised by prefix) that nothing tracks yet; register "
+                       "them with keymaker_save_credential link: [...] and the kind and rotate link "
+                       "are filled in from the token.",
         "inputSchema": {"type": "object", "properties": {
             "due_only": {"type": "boolean", "default": False}}},
         "annotations": _READ, "handler": _tool_list_credentials,
@@ -506,7 +515,9 @@ TOOLS = [
         "description": "Start tracking a credential's expiry, or update one (pass credential = its "
                        "id or exact name; only the fields you pass change). link takes variable "
                        "handles like 'staging:ATLASSIAN_API_TOKEN' or 'staging:KEY@dev-ethan'. The "
-                       "result lists other variables holding the same value so you can link them too.",
+                       "result lists other variables holding the same value so you can link them too. "
+                       "When creating with link, name, provider and rotate_url default to what the "
+                       "first linked variable's token identifies, so only expires_on is required.",
         "inputSchema": {"type": "object", "properties": {
             "credential": {"type": "string", "description": "Id or exact name, to update. Omit to create."},
             "name": {"type": "string"},

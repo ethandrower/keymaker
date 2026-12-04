@@ -117,6 +117,13 @@ variables, `~/.trinity/config.yaml`). It stores no value of its own.
   a rotation*: it is written to every linked variable (optionally pushed to the
   servers with `--no-restart`), and the next expiry is set from the token's
   lifetime. The copies outside Keymaker are listed for you to update by hand.
+- **Where it came from.** Atlassian and GitHub prefix their tokens (`ATATT…` API
+  token, `ATCTT…` Bitbucket access token, `ATBB…` retired app password,
+  `github_pat_…`, `ghp_…`), so Keymaker names the issuer and fills in the rotate
+  page from the value itself. Variables holding such a token that no credential
+  tracks show an **Untracked** chip and are listed under **Untracked Tokens** on
+  the Expiry page (one row per token, however many environments hold it);
+  tracking one only needs the expiry date.
 - **Warnings.** Linked variables show an expiry chip, the nav shows a count of
   expiring/expired credentials, and `manage.py credential_alerts` (daily cron,
   07:30 UTC) posts a Slack digest when a credential enters its warn window

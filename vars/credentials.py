@@ -59,14 +59,109 @@ PROVIDERS = {
         "lifetime_days": 90,
         "scopes_hint": "e.g. repository, pullrequest, pipeline, project, account",
     },
+    "bitbucket_app_password": {
+        "label": "Bitbucket app password (retired by Atlassian; replace with an API token)",
+        "rotate_url": "https://id.atlassian.com/manage-profile/security/api-tokens",
+        "lifetime_days": 90,
+        "scopes_hint": "Re-issue as a scoped Atlassian API token, e.g. read:repository:bitbucket, "
+                       "write:pullrequest:bitbucket",
+    },
     "github_pat": {
         "label": "GitHub fine-grained personal access token",
         "rotate_url": "https://github.com/settings/personal-access-tokens",
         "lifetime_days": 90,
         "scopes_hint": "Repository access + permissions, e.g. Contents: read/write, Pull requests: read/write",
     },
+    "github_classic_pat": {
+        "label": "GitHub classic personal access token",
+        "rotate_url": "https://github.com/settings/tokens",
+        "lifetime_days": 90,
+        "scopes_hint": "e.g. repo, workflow, read:org",
+    },
     "other": {"label": "Other", "rotate_url": "", "lifetime_days": None, "scopes_hint": ""},
 }
+
+# How a token announces where it came from. Atlassian and GitHub both prefix
+# their tokens, so the value alone names the issuer; this is what lets Keymaker
+# fill in the rotate page without anyone remembering it. Only issuers whose
+# tokens carry an expiry are listed: a Slack or Anthropic key never lapses, and
+# flagging it would bury the ones that do.
+TOKEN_PREFIXES = [
+    ("ATATT", "atlassian_api_token"),       # id.atlassian.com API tokens, classic and scoped
+    ("ATCTT", "bitbucket_repo_token"),      # Bitbucket repo/project/workspace access tokens
+    ("ATBB", "bitbucket_app_password"),
+    ("github_pat_", "github_pat"),
+    ("ghp_", "github_classic_pat"),
+]
+# Key names that point at an Atlassian token when the value has no prefix
+# (tokens issued before Atlassian added one). Used to pre-fill a form, never to
+# flag a variable as an untracked token on its own.
+_ATLASSIAN_KEY_HINTS = ("ATLASSIAN", "JIRA", "CONFLUENCE", "BITBUCKET", "TRINITY")
+_TOKEN_KEY_SUFFIXES = ("TOKEN", "API_KEY", "PASSWORD", "APP_PASSWORD", "PAT")
+
+
+def detect(value, key=""):
+    """The PROVIDERS slug a token came from, from its prefix, else its key name.
+
+    Returns "" when nothing identifies it. A Bitbucket access token's prefix
+    doesn't say whether it was issued on a repo, project or workspace, so those
+    all come back as a repository token; the form lets you change it.
+    """
+    value = (value or "").strip()
+    for prefix, provider in TOKEN_PREFIXES:
+        if value.startswith(prefix):
+            return provider
+    name = (key or "").upper()
+    if (any(h in name for h in _ATLASSIAN_KEY_HINTS) and name.endswith(_TOKEN_KEY_SUFFIXES)
+            and value and "://" not in value):
+        return "bitbucket_repo_token" if "BITBUCKET" in name and "ACCESS" in name else "atlassian_api_token"
+    return ""
+
+
+def token_provider(value):
+    value = (value or "").strip()
+    return next((p for prefix, p in TOKEN_PREFIXES if value.startswith(prefix)), "")
+
+
+def suggested_fields(variable):
+    """Form defaults for tracking the token a variable holds: name, kind, rotate
+    link and lifetime, all inferred from the value and key."""
+    provider = detect(variable.value, variable.key)
+    preset = PROVIDERS.get(provider, {})
+    label = preset.get("label", "").split(" (")[0]
+    return {
+        "name": f"{label} ({variable.key})" if label else variable.key,
+        "provider": provider,
+        "rotate_url": "" if "{" in preset.get("rotate_url", "") else preset.get("rotate_url", ""),
+        "lifetime_days": preset.get("lifetime_days") or "",
+    }
+
+
+def untracked():
+    """Tokens Keymaker holds that expire but nobody is tracking.
+
+    Recognised by prefix only (see TOKEN_PREFIXES), so this never guesses. The
+    same token pasted into several environments is one row, not several. Values
+    are compared in memory and never leave this function.
+    """
+    groups = {}
+    qs = (Variable.objects.filter(archived=False, is_managed=False, environment__archived=False,
+                                  credential__isnull=True)
+          .select_related("environment", "target").order_by("environment__name", "key"))
+    for v in qs:
+        value = v.value
+        provider = token_provider(value)
+        if provider:
+            groups.setdefault(value, {"provider": provider, "variables": []})["variables"].append(v)
+    rows = []
+    for g in groups.values():
+        rows.append({
+            "provider": g["provider"],
+            "provider_label": PROVIDERS[g["provider"]]["label"],
+            "variables": g["variables"],
+            "refs": [var_ref(v) for v in g["variables"]],
+        })
+    return sorted(rows, key=lambda r: (r["provider"], r["refs"][0]))
 
 
 class CredentialError(ValueError):
@@ -204,6 +299,12 @@ def save(actor, data, cred=None):
     """
     created = cred is None
     cred = cred or Credential()
+    data = dict(data.items()) if hasattr(data, "items") else data
+    if created and not data.get("provider") and data.get("_detect_from") is not None:
+        # Creating from a variable: name the issuer and its rotate page from the token itself.
+        for field, value in suggested_fields(data["_detect_from"]).items():
+            if not data.get(field) and value:
+                data[field] = value
     for field in FIELDS:
         if field in data:
             setattr(cred, field, (data.get(field) or "").strip())

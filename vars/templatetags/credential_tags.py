@@ -16,3 +16,9 @@ def cred_status(cred):
 @register.filter
 def cred_when(cred):
     return credentials.when_text(cred) if cred else ""
+
+
+@register.filter
+def expiring_token(variable):
+    """True when the variable's value is a token that expires (by its prefix)."""
+    return bool(variable and not variable.is_managed and credentials.token_provider(variable.value))

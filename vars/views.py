@@ -600,6 +600,7 @@ def credential_list(request):
     return render(request, "vars/credentials.html", {
         "environments": _nav_environments(), "user": request.appuser, "rows": rows,
         "show_archived": show_archived,
+        "untracked": [] if show_archived else credentials.untracked(),
         "slack_configured": bool(settings.KEYMAKER_SLACK_WEBHOOK_URL
                                  or (settings.KEYMAKER_SLACK_BOT_TOKEN and settings.KEYMAKER_SLACK_CHANNEL)),
     })
@@ -609,12 +610,14 @@ def credential_list(request):
 def credential_new(request):
     if request.method == "POST":
         try:
-            cred = credentials.save(_actor(request), request.POST)
+            # The first linked variable is the token itself: fills kind and rotate link if unset.
+            link_ids = [i for i in request.POST.getlist("link_var") if i.isdigit()]
+            first = Variable.objects.filter(id__in=link_ids[:1], archived=False).first()
+            cred = credentials.save(_actor(request), {**request.POST.dict(), "_detect_from": first})
         except credentials.CredentialError as exc:
             messages.error(request, str(exc))
             return render(request, "vars/credential_detail.html",
                           _credential_context(request, form=request.POST))
-        link_ids = [i for i in request.POST.getlist("link_var") if i.isdigit()]
         credentials.link(cred, _actor(request), Variable.objects.filter(id__in=link_ids, archived=False))
         messages.success(request, f"Tracking {cred.name} ({credentials.when_text(cred)}).")
         return redirect("credential_detail", cred_id=cred.id)
@@ -623,7 +626,7 @@ def credential_new(request):
     if (request.GET.get("var") or "").isdigit():
         prefill_var = (Variable.objects.filter(id=request.GET["var"], archived=False)
                        .select_related("environment", "target").first())
-    form = {"name": prefill_var.key if prefill_var else ""}
+    form = credentials.suggested_fields(prefill_var) if prefill_var else {}
     return render(request, "vars/credential_detail.html",
                   _credential_context(request, form=form, prefill_var=prefill_var))
 
