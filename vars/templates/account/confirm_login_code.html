@@ -1,0 +1,17 @@
+{% extends "vars/login_base.html" %}
+{% block title %}Enter Your Code{% endblock %}
+{% block subtitle %}Code sent{% if email %} to {{ email }}{% endif %}{% endblock %}
+{% block card %}
+  {% for error in form.non_field_errors %}<p class="msg error">{{ error }}</p>{% endfor %}
+  <form method="post" action="{% url 'account_confirm_login_code' %}">
+    {% csrf_token %}
+    {% if redirect_field_value %}
+      <input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">
+    {% endif %}
+    <input type="text" name="code" placeholder="Code" inputmode="numeric" autocomplete="one-time-code"
+           required autofocus class="block" style="width:100%;margin:8px 0;">
+    {% for error in form.code.errors %}<p class="msg error">{{ error }}</p>{% endfor %}
+    <button type="submit" class="btn primary block">Sign In</button>
+  </form>
+  <p class="muted small"><a href="{% url 'account_request_login_code' %}">Request Another Code</a></p>
+{% endblock %}

@@ -10,4 +10,4 @@ def nav(request):
     if not user:
         return {}
     return {"archived_environments": Environment.objects.filter(archived=True),
-            "credentials_due": credentials.due_count()}
+            "credentials_due": credentials.due_count(user)}

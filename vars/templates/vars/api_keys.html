@@ -1,0 +1,44 @@
+{% extends "vars/base.html" %}
+{% block title %}API Keys · Keymaker{% endblock %}
+{% block content %}
+<div class="env-header"><h2>API Keys</h2></div>
+
+{% if new_key %}
+  <div class="token-reveal">
+    <strong>Copy it now: it won't be shown again.</strong>
+    <code class="token-value">{{ new_key }}</code>
+    <p class="small" style="margin:10px 0 0">Claude Code:</p>
+    <code class="small">claude mcp add --transport http keymaker {{ mcp_url }} -H "Authorization: Bearer {{ new_key }}"</code>
+  </div>
+{% endif %}
+
+<form method="post" class="inline-form">
+  {% csrf_token %}
+  <input name="name" placeholder="Tool name, e.g. claude-code-laptop" required style="min-width:280px">
+  <button type="submit" class="btn primary">Issue Key</button>
+</form>
+
+<table class="mini">
+  <thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last Used</th><th></th></tr></thead>
+  <tbody>
+    {% for k in keys %}
+      <tr {% if not k.active %}class="revoked"{% endif %}>
+        <td>{{ k.name }}</td>
+        <td><code>{{ k.key_prefix }}…</code></td>
+        <td class="muted small">{{ k.created_at|date:"j M Y" }}</td>
+        <td class="muted small">{% if k.last_used_at %}{{ k.last_used_at|timesince }} ago{% else %}never{% endif %}</td>
+        <td>
+          {% if k.active %}
+            <form method="post" action="{% url 'api_key_revoke' k.id %}" style="display:inline"
+                  onsubmit="return confirm('Revoke {{ k.name|escapejs }}? Tools using it stop working.')">
+              {% csrf_token %}<button class="btn small danger" type="submit">Revoke</button>
+            </form>
+          {% else %}<span class="muted small">Revoked</span>{% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5" class="muted">No keys yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -50,6 +50,12 @@ urlpatterns = [
     path("checks/", views.checks, name="checks"),
     path("audit/", views.audit_log, name="audit_log"),
 
+    # People: emailed-code sign-in (allauth) and their own API keys
+    path("accounts/", include("allauth.urls")),
+    path("account/api-keys", views.api_keys, name="api_keys"),
+    path("account/api-keys/<int:key_id>/revoke", views.api_key_revoke, name="api_key_revoke"),
+    path("my-tokens", views.my_tokens, name="my_tokens"),
+
     # Agent/client API
     path("api/v1/", include(api_urls)),
 

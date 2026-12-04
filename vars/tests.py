@@ -830,12 +830,15 @@ class UiTests(TestCase):
 
     def test_non_admin_blocked_from_mutations(self):
         from .models import AppUser
-        plain = AppUser.objects.create(username="readonly", is_admin=False)
+        # A member (on MEMBER_EMAILS, not ADMIN_EMAILS) reads shared envs but can't change them.
+        plain = AppUser.objects.create(username="reader@citemed.com", email="reader@citemed.com",
+                                       is_admin=False)
         session = self.client.session
         session[auth.SESSION_USER_KEY] = plain.id
         session.save()
-        resp = self.client.post(f"/environments/{self.env.slug}/variables/save",
-                                {"key": "X", "value": "y"})
+        with self.settings(MEMBER_EMAILS=["reader@citemed.com"]):
+            resp = self.client.post(f"/environments/{self.env.slug}/variables/save",
+                                    {"key": "X", "value": "y"})
         self.assertEqual(resp.status_code, 403)
 
     # --- page smoke renders ---
