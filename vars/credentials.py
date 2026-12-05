@@ -236,7 +236,10 @@ def resolve_ref(ref, user=None):
         raise CredentialError(f"'{ref}' is not env:KEY (or env:KEY@target).")
     slug, rest = ref.split(":", 1)
     key, _, target_label = rest.partition("@")
-    env = Environment.all_objects.visible_to(user).filter(slug=slug.strip()).first()
+    if slug.strip().lower() in ("me", "personal", "my-tokens") and getattr(user, "pk", None):
+        env = Environment.personal_for(user)
+    else:
+        env = Environment.all_objects.visible_to(user).filter(slug=slug.strip()).first()
     if env is None:
         raise CredentialError(f"No environment '{slug}'.")
     qs = env.active_vars().filter(key=key.strip())

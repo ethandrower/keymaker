@@ -70,17 +70,31 @@ def _tool_inventory(args):
 
 
 def _tool_list_environments(args):
+    if _user() is not None:
+        Environment.personal_for(_user())       # always listed, even before first use
     qs = _envs()
     if not args.get("include_archived"):
         qs = qs.filter(archived=False)
     return {"environments": [
         {"slug": e.slug, "name": e.name, "kind": e.kind,
-         "revision": e.revision, "archived": e.archived}
+         "revision": e.revision, "archived": e.archived,
+         **({"alias": PERSONAL_ALIAS} if e.is_personal else {})}
         for e in qs
     ]}
 
 
+# `environment: "me"` names the caller's own private environment, so an agent
+# storing someone's personal token never has to look up a personal-<id> slug.
+PERSONAL_ALIAS = "me"
+_PERSONAL_ALIASES = {PERSONAL_ALIAS, "personal", "my-tokens", "my tokens"}
+
+
 def _get_env(slug, write=False):
+    if (slug or "").strip().lower() in _PERSONAL_ALIASES:
+        if _user() is None:
+            raise ValueError("The shared key has no personal environment. Connect with your own "
+                             "kmu_ key (Keymaker > API Keys) to store your tokens.")
+        return Environment.personal_for(_user())
     env = _envs().filter(slug=slug).first()
     if env is None:
         known = ", ".join(_envs().filter(archived=False).values_list("slug", flat=True))
@@ -364,7 +378,8 @@ def _tool_rotate_credential(args):
 
 _TARGET_DESC = ("Server to scope to: its label, dokku_app, or id (see keymaker_inventory). "
                 "Omit for the environment as a whole / the all-targets base value.")
-_ENV = {"type": "string", "description": "Environment slug, e.g. 'staging'."}
+_ENV = {"type": "string", "description": "Environment slug, e.g. 'staging', or 'me' for your own "
+                                         "private environment (your personal tokens)."}
 _KEYS = {"type": "array", "items": {"type": "string"}, "description": "Key names."}
 
 # MCP tool annotations: tell the client which tools only read, which change

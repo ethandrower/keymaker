@@ -226,6 +226,51 @@ class PersonalApiKeyTests(AuthTestBase):
             self.assertEqual(self._mcp(raw, "keymaker_list_environments").status_code, 401)
 
 
+class AgentStoresMyTokensTests(AuthTestBase):
+    """The whole point: Claude, holding your kmu_ key, stores your tokens."""
+
+    def test_store_a_token_in_me_and_track_its_expiry(self):
+        fresh = auth.appuser_for_email(ADMIN)        # never opened My Tokens in the UI
+        raw = self._key_for(fresh)
+        envs = self._mcp(raw, "keymaker_list_environments").json()["result"]["structuredContent"]
+        mine = [e for e in envs["environments"] if e.get("alias") == "me"]
+        self.assertEqual(len(mine), 1)
+        r = self._mcp(raw, "keymaker_set_variable",
+                      {"environment": "me", "key": "ATLASSIAN_API_TOKEN", "value": ATL}).json()
+        self.assertFalse(r["result"].get("isError"), r)
+        r = self._mcp(raw, "keymaker_save_credential",
+                      {"link": ["me:ATLASSIAN_API_TOKEN"], "expires_on": "2027-03-01"}).json()
+        data = r["result"]["structuredContent"]
+        self.assertEqual(data["provider"], "atlassian_api_token")
+        self.assertEqual(Credential.all_objects.get(id=data["id"]).private_to, fresh)
+        r = self._mcp(raw, "keymaker_get_variables", {"environment": "me"}).json()
+        self.assertEqual(r["result"]["structuredContent"]["variables"], {"ATLASSIAN_API_TOKEN": ATL})
+        # ...and it stays invisible to everyone else.
+        for key in (SHARED_KEY, self._key_for(self.member)):
+            hits = self._mcp(key, "keymaker_find_key", {"key": "ATLASSIAN"}).json()
+            refs = [m["environment"] for m in hits["result"]["structuredContent"]["matches"]]
+            self.assertNotIn(Environment.personal_for(fresh).slug, refs)
+
+    def test_shared_key_has_no_me(self):
+        r = self._mcp(SHARED_KEY, "keymaker_set_variable",
+                      {"environment": "me", "key": "X", "value": "y"}).json()
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("kmu_", r["result"]["content"][0]["text"])
+
+    def test_issue_api_key_command(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        out = StringIO()
+        call_command("issue_api_key", MEMBER, "claude-code-laptop", stdout=out)
+        raw = out.getvalue().strip()
+        self.assertTrue(raw.startswith("kmu_"))
+        self.assertEqual(self._mcp(raw, "keymaker_list_environments").status_code, 200)
+        with self.assertRaises(CommandError):
+            call_command("issue_api_key", "stranger@gmail.com", "x", stdout=StringIO())
+
+
 class PrivateCredentialTests(AuthTestBase):
     def test_tracking_a_personal_token_makes_a_private_credential(self):
         self._as(self.member)
