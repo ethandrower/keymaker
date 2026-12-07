@@ -1,4 +1,4 @@
-"""allauth wiring for Keymaker's emailed-code sign-in (the DeftTrust pattern).
+"""allauth wiring for DeftKeys's emailed-code sign-in (the DeftTrust pattern).
 
 No signup form, ever. An address on ADMIN_EMAILS or MEMBER_EMAILS gets a Django
 account the first time it asks for a code; any other address gets the same

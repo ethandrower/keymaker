@@ -1,4 +1,4 @@
-"""Credential expiry alerts — runs ON the Keymaker host (cron/scheduler).
+"""Credential expiry alerts — runs ON the DeftKeys host (cron/scheduler).
 
 Posts one Slack digest of every tracked credential that has moved into a new
 warning stage (warn window, 7 days, 1 day, expired) since the last post, and

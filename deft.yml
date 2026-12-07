@@ -1,0 +1,41 @@
+# deft.yml — service manifest. Read by ops/deft; regenerate the estate index
+# with `deft index` after editing.
+schema: 1
+name: deft-keys
+brand: DeftKeys
+summary: >
+  Environment variables, secrets and personal API tokens for the whole estate:
+  per-environment key/values encrypted at rest, drift checks against each Dokku
+  app, credential expiry tracking with rotate links and alerts, and a private
+  My Tokens space per person. Email-code sign-in; agents use MCP (directly or as
+  the `keys` backend of DeftMCP). Formerly Keymaker.
+tier: 2                      # staff only
+status: live
+
+repo:
+  dir: ~/code/citemed/keymaker
+  origin: https://github.com/ethandrower/keymaker.git
+  prod_ref: origin/main
+
+stack: [python, django, postgres]
+
+deploy:
+  mode: dokku
+  host: 2.29.127.28          # internal-apps. NOT the repo's `dokku` remote (116.203.82.103 = stale copy)
+  app: keymaker
+  url: https://keymaker.citemed.com
+  cmd: git push dokku@2.29.127.28:keymaker main
+
+sdlc:
+  gate: none
+  ci: none
+  test: python manage.py test vars
+  review: optional
+
+depends_on: []
+
+known_issues:
+  - "Rebranded from Keymaker on 7 Dec 2026: dokku app, URL, KEYMAKER_* env vars and keymaker_* MCP tool names are unchanged so existing clients keep working."
+  - "The repo's `dokku` git remote points at a stale keymaker copy on 116.203.82.103; production is 2.29.127.28. Deploy with the explicit URL."
+  - "DeftMCP backend `keys`: the gateway token (KEYMAKER_MCP_TOKENS) acts as the _meta principal; writes open only for set_variable and save_credential."
+  - "Losing KEYMAKER_MASTER_KEY loses every secret. It must be backed up outside the box."

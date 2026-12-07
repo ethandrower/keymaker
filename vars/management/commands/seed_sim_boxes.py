@@ -1,6 +1,6 @@
 """Write fake Dokku boxes for local development.
 
-The sync UX is only meaningful against boxes that disagree with Keymaker in
+The sync UX is only meaningful against boxes that disagree with DeftKeys in
 interesting ways, and no developer should need SSH access to production to work
 on it. This paints a deliberately messy picture — a key each of drifted,
 missing, and unadopted, plus deploy-injected noise worth ignoring — into
@@ -51,7 +51,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"  {env.slug}/{target.label} → {len(cfg)} keys  {path}")
 
     def _box_for(self, env, target, i):
-        """A box that mostly matches Keymaker, with planted, explainable drift."""
+        """A box that mostly matches DeftKeys, with planted, explainable drift."""
         resolved = env.resolved_for(target)
         cfg = {k: v.value for k, v in resolved.items() if not v.is_managed}
         keys = sorted(cfg)

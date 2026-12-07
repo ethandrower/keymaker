@@ -286,7 +286,7 @@ GH_FINE = "github" + "_pat_11ABC"
 
 
 class DetectionTests(CredentialTestBase):
-    """Keymaker names a token's issuer and rotate page from the token itself."""
+    """DeftKeys names a token's issuer and rotate page from the token itself."""
 
     def test_detect_by_prefix(self):
         for value, want in [(ATL, "atlassian_api_token"), (BBT, "bitbucket_repo_token"),

@@ -28,6 +28,9 @@ KEYMAKER_MASTER_KEYS = _env_list("KEYMAKER_MASTER_KEY")
 # (Authorization: Bearer <key>). Everyone who has it is an admin. Blank = open
 # (passwordless local dev only — production MUST set it). Rotate by changing it.
 KEYMAKER_KEY = os.environ.get("KEYMAKER_KEY", "")
+# DeftMCP gateway tokens, "label:secret,..." (deft-hq MCP-CONTRACT). A call on one
+# of these acts as the person the gateway names in _meta["deftmcp/principal"].
+KEYMAKER_MCP_TOKENS = os.environ.get("KEYMAKER_MCP_TOKENS", "")
 KEYMAKER_BASE_URL = os.environ.get("KEYMAKER_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # Keys that Dokku manages itself — never synced, flagged read-only in the UI.
@@ -99,7 +102,7 @@ ANYMAIL = {
 }
 EMAIL_BACKEND = ("anymail.backends.mailgun.EmailBackend" if MAILGUN_ACCESS_KEY
                  else os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"))
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Keymaker <noreply@notification.citemed.com>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DeftKeys <noreply@notification.citemed.com>")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 MIDDLEWARE = [

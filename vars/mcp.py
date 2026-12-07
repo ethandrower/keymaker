@@ -3,7 +3,7 @@
 An MCP server over the "streamable HTTP" transport is just a JSON-RPC 2.0 endpoint:
 a single POST route that answers `initialize`, `tools/list`, and `tools/call`. There
 is no separate process or daemon — this view runs in the same gunicorn workers as
-the rest of Keymaker and reuses the same `Authorization: Bearer <KEYMAKER_KEY>` auth.
+the rest of DeftKeys and reuses the same `Authorization: Bearer <KEYMAKER_KEY>` auth.
 
 A Claude Code (or any MCP client) connects with:
 
@@ -13,6 +13,7 @@ A Claude Code (or any MCP client) connects with:
 …then discovers the tools below via `tools/list` and invokes them via `tools/call`.
 The tools wrap the same logic the REST API uses, so the two never diverge.
 """
+import hmac
 import json
 import logging
 
@@ -28,7 +29,7 @@ from . import credentials, ops
 from .models import AuditLog, Credential, Environment, Target, Variable
 
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_INFO = {"name": "keymaker", "title": "Keymaker", "version": "2"}
+SERVER_INFO = {"name": "deftkeys", "title": "DeftKeys", "version": "2"}
 MCP_ACTOR = "mcp"
 
 # Who is calling, for the length of one request. The shared KEYMAKER_KEY is the
@@ -45,7 +46,54 @@ def _user():
 
 def _actor():
     user = _user()
-    return f"{user.username} (mcp)" if user else MCP_ACTOR
+    via = "deftmcp" if _via_gateway.get() else "mcp"
+    return f"{user.username} ({via})" if user else MCP_ACTOR
+
+
+# --- DeftMCP gateway ---------------------------------------------------------
+# The gateway (deft-mcp.citemed.com) calls with its own token from
+# KEYMAKER_MCP_TOKENS and names the person it authenticated in the request's
+# _meta["deftmcp/principal"]. Rules, per deft-hq/docs/MCP-CONTRACT.md:
+#   - the principal is honoured ONLY on a gateway token, never on any other key;
+#   - a tool call with no named principal is refused (the gateway token alone is nobody);
+#   - the named person must be on ADMIN_EMAILS / MEMBER_EMAILS, re-checked per call,
+#     and then has exactly the access their own kmu_ key would have.
+# Tools are listed to the gateway without the keymaker_ prefix: it adds `keys__`.
+GATEWAY = "gateway"
+PRINCIPAL_META = "deftmcp/principal"
+TOOL_PREFIX = "keymaker_"
+_via_gateway = contextvars.ContextVar("keymaker_via_gateway", default=False)
+
+
+def gateway_tokens():
+    """{secret: label} from KEYMAKER_MCP_TOKENS="label:secret,label2:secret2"."""
+    out = {}
+    for item in (getattr(settings, "KEYMAKER_MCP_TOKENS", "") or "").split(","):
+        label, sep, secret = item.strip().partition(":")
+        if sep and secret.strip():
+            out[secret.strip()] = label.strip()
+    return out
+
+
+def _is_gateway_token(raw):
+    if not raw:
+        return False
+    return any(hmac.compare_digest(raw.encode(), s.encode()) for s in gateway_tokens())
+
+
+def _gateway_person(params):
+    """The AppUser the gateway names for this call, or raise ValueError."""
+    from .auth import appuser_for_email, role_for, sync_role
+
+    meta = params.get("_meta") or {}
+    email = (meta.get(PRINCIPAL_META) or "").strip().lower() if isinstance(meta, dict) else ""
+    if not email:
+        raise ValueError("DeftKeys acts only as a named person, and the gateway named nobody.")
+    if role_for(email) is None:
+        raise ValueError(f"{email} has no DeftKeys access (not on ADMIN_EMAILS or MEMBER_EMAILS).")
+    user = appuser_for_email(email)
+    sync_role(user)
+    return user
 
 
 def _may_write_shared():
@@ -93,7 +141,7 @@ def _get_env(slug, write=False):
     if (slug or "").strip().lower() in _PERSONAL_ALIASES:
         if _user() is None:
             raise ValueError("The shared key has no personal environment. Connect with your own "
-                             "kmu_ key (Keymaker > API Keys) to store your tokens.")
+                             "kmu_ key (DeftKeys > API Keys) to store your tokens.")
         return Environment.personal_for(_user())
     env = _envs().filter(slug=slug).first()
     if env is None:
@@ -210,7 +258,7 @@ def _tool_set_variable(args):
     if args.get("push"):
         out["push"] = ops.push(env, _actor(), keys=[key], only_target=target, force=True)
     else:
-        out["on_boxes"] = ("Stored in Keymaker only. The servers do not have it yet — call "
+        out["on_boxes"] = ("Stored in DeftKeys only. The servers do not have it yet — call "
                            "keymaker_push_variables (or pass push: true) to send it.")
     return out
 
@@ -232,7 +280,7 @@ def _tool_archive_variable(args):
         key=key, detail=f"{reason} [{var.scope_label}] (mcp)",
     )
     return {"key": key, "archived": True, "revision": env.revision,
-            "on_boxes": "Archived in Keymaker only; the key is not removed from any server."}
+            "on_boxes": "Archived in DeftKeys only; the key is not removed from any server."}
 
 
 def _tool_push_variables(args):
@@ -305,7 +353,7 @@ def _tool_save_target(args):
             "dokku_app": target.dokku_app, "domain": target.domain,
             "local_only": target.local_only, "created": created,
             "checkable": ops.checkable(target),
-            "next": ("Run keymaker_check_drift to compare it to Keymaker." if ops.checkable(target)
+            "next": ("Run keymaker_check_drift to compare it to DeftKeys." if ops.checkable(target)
                      else "Not comparable until it has both a host and a dokku_app.")}
 
 
@@ -383,7 +431,7 @@ _ENV = {"type": "string", "description": "Environment slug, e.g. 'staging', or '
 _KEYS = {"type": "array", "items": {"type": "string"}, "description": "Key names."}
 
 # MCP tool annotations: tell the client which tools only read, which change
-# Keymaker's own records, and which reach out to a live server.
+# DeftKeys's own records, and which reach out to a live server.
 _READ = {"readOnlyHint": True, "openWorldHint": False}
 _WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 _BOX_READ = {"readOnlyHint": True, "openWorldHint": True}
@@ -418,10 +466,10 @@ TOOLS = [
     },
     {
         "name": "keymaker_get_variables",
-        "description": "Read the resolved key/values Keymaker holds for an environment, optionally "
+        "description": "Read the resolved key/values DeftKeys holds for an environment, optionally "
                        "for one server (its overrides win over the all-targets base). Pass keys to "
                        "read just those. Managed keys (DATABASE_URL, REDIS_URL) are excluded unless "
-                       "include_managed is true. This is what Keymaker holds, which may differ from "
+                       "include_managed is true. This is what DeftKeys holds, which may differ from "
                        "what a server has — see keymaker_sync_status.",
         "inputSchema": {"type": "object", "properties": {
             "environment": _ENV,
@@ -443,7 +491,7 @@ TOOLS = [
         "name": "keymaker_sync_status",
         "description": "How an environment compares to its servers, from the latest drift checks: "
                        "which keys differ, which are missing on a server, which exist on a server "
-                       "but not in Keymaker, and which servers have no recent check. Names only. "
+                       "but not in DeftKeys, and which servers have no recent check. Names only. "
                        "Does not contact any server — call keymaker_check_drift for a fresh reading.",
         "inputSchema": {"type": "object", "properties": {
             "environment": _ENV, "target": {"type": "string", "description": _TARGET_DESC}},
@@ -453,7 +501,7 @@ TOOLS = [
     {
         "name": "keymaker_check_drift",
         "description": "Run a drift check now: read each server's live Dokku config over SSH and "
-                       "compare it to Keymaker. Read-only on the server. Returns the fresh sync "
+                       "compare it to DeftKeys. Read-only on the server. Returns the fresh sync "
                        "status. Use before pushing or adopting, and after changing a server by hand.",
         "inputSchema": {"type": "object", "properties": {
             "environment": _ENV, "target": {"type": "string", "description": _TARGET_DESC}},
@@ -462,8 +510,8 @@ TOOLS = [
     },
     {
         "name": "keymaker_set_variable",
-        "description": "Create or update a key in Keymaker (optionally as an override for one "
-                       "server). This changes Keymaker's record only: no server changes until the "
+        "description": "Create or update a key in DeftKeys (optionally as an override for one "
+                       "server). This changes DeftKeys's record only: no server changes until the "
                        "value is pushed. Pass push: true to also send it to the server(s) it "
                        "applies to in the same call. Safe and reversible — the previous value is in "
                        "the audit trail and nothing restarts. Managed keys are rejected.",
@@ -482,7 +530,7 @@ TOOLS = [
     },
     {
         "name": "keymaker_archive_variable",
-        "description": "Soft-delete a key in Keymaker: restorable in the UI, never destroyed. Does "
+        "description": "Soft-delete a key in DeftKeys: restorable in the UI, never destroyed. Does "
                        "not remove the key from any server.",
         "inputSchema": {"type": "object", "properties": {
             "environment": _ENV, "key": {"type": "string"},
@@ -493,7 +541,7 @@ TOOLS = [
     },
     {
         "name": "keymaker_push_variables",
-        "description": "Send Keymaker's values to the server(s) that are missing them or hold a "
+        "description": "Send DeftKeys's values to the server(s) that are missing them or hold a "
                        "different value (dokku config:set --no-restart). Only keys the latest check "
                        "flagged are sent, each server gets its own resolved value, and managed keys "
                        "are never touched. Nothing restarts: the app picks the values up on its next "
@@ -508,7 +556,7 @@ TOOLS = [
     },
     {
         "name": "keymaker_adopt_variables",
-        "description": "Take keys that exist on a server but not in Keymaker into Keymaker, reading "
+        "description": "Take keys that exist on a server but not in DeftKeys into DeftKeys, reading "
                        "their live values off the server. Read-only on the server. A key that every "
                        "server holds with the same value becomes one shared value; otherwise each "
                        "server gets its own override, so differing values are never merged.",
@@ -522,7 +570,7 @@ TOOLS = [
     },
     {
         "name": "keymaker_ignore_keys",
-        "description": "Record that Keymaker should not manage certain keys found on a server "
+        "description": "Record that DeftKeys should not manage certain keys found on a server "
                        "(e.g. deploy-injected APP_VERSION), so drift checks stop reporting them. "
                        "The keys stay on the server. Reversible in the UI.",
         "inputSchema": {"type": "object", "properties": {
@@ -547,7 +595,7 @@ TOOLS = [
     {
         "name": "keymaker_save_target",
         "description": "Register or update a server (target) in an environment, matched by label. "
-                       "A target needs both host and dokku_app before Keymaker can check or push to "
+                       "A target needs both host and dokku_app before DeftKeys can check or push to "
                        "it. This records where the app runs; it does not create the Dokku app.",
         "inputSchema": {"type": "object", "properties": {
             "environment": _ENV,
@@ -588,7 +636,7 @@ TOOLS = [
             "owner": {"type": "string", "description": "Whose account issued it."},
             "rotate_url": {"type": "string", "description": "Page where it is regenerated."},
             "scopes": {"type": "string", "description": "Scopes/permissions to tick when re-issuing."},
-            "used_in": {"type": "string", "description": "Copies outside Keymaker (pipelines, laptops)."},
+            "used_in": {"type": "string", "description": "Copies outside DeftKeys (pipelines, laptops)."},
             "notes": {"type": "string"},
             "issued_on": {"type": "string", "description": "YYYY-MM-DD"},
             "expires_on": {"type": "string", "description": "YYYY-MM-DD; empty = does not expire."},
@@ -605,7 +653,7 @@ TOOLS = [
         "description": "Record that a credential was re-issued. Sets the new expiry (expires_on, "
                        "or today + its lifetime) and, given value, writes the new token into every "
                        "linked variable. push: true also sends those to their servers with "
-                       "--no-restart. Copies outside Keymaker (used_in) are returned for you to update.",
+                       "--no-restart. Copies outside DeftKeys (used_in) are returned for you to update.",
         "inputSchema": {"type": "object", "properties": {
             "credential": {"type": "string", "description": "Id or exact name."},
             "value": {"type": "string", "description": "The new token. Omit to record the date only."},
@@ -617,11 +665,11 @@ TOOLS = [
 ]
 
 INSTRUCTIONS = (
-    "Keymaker is the source of truth for every environment's env vars and secrets. You are "
+    "DeftKeys is the source of truth for every environment's env vars and secrets. You are "
     "expected to write here as well as read: when work needs a new or changed env var, set it "
     "with keymaker_set_variable rather than editing .env files or running dokku config:set by "
     "hand. Writes are audited, reversible, and never restart anything.\n"
-    "Keymaker's record and a server's live config are two separate things. Setting a variable "
+    "DeftKeys's record and a server's live config are two separate things. Setting a variable "
     "changes the record only; keymaker_push_variables (or push: true on set) writes it to the "
     "server with --no-restart. keymaker_sync_status shows where the two differ, "
     "keymaker_check_drift takes a fresh reading, and keymaker_adopt_variables pulls in keys that "
@@ -684,16 +732,34 @@ def _handle(message):
     if method == "ping":
         return _result(req_id, {})
 
+    gateway = _principal.get()[0] == GATEWAY
+
     if method == "tools/list":
-        return _result(req_id, {"tools": _public_tools()})
+        tools = _public_tools()
+        if gateway:
+            tools = [{**t, "name": t["name"].removeprefix(TOOL_PREFIX)} for t in tools]
+        return _result(req_id, {"tools": tools})
 
     if method == "tools/call":
-        name = params.get("name")
-        tool = _TOOLS_BY_NAME.get(name)
+        name = params.get("name") or ""
+        tool = _TOOLS_BY_NAME.get(name) or _TOOLS_BY_NAME.get(TOOL_PREFIX + name)
         if tool is None:
             return _error(req_id, -32602, f"Unknown tool: {name}")
+        args = params.get("arguments") or {}
         try:
-            data = tool["handler"](params.get("arguments") or {})
+            if gateway:
+                # Act as the named person for this one call; the gateway token alone is nobody.
+                person = _gateway_person(params)
+                if args.get("push"):
+                    raise ValueError("Pushing to a server is not offered through DeftMCP. Record the "
+                                     "change here, then push from DeftKeys or a direct connection.")
+                restore = _principal.set(("user", person))
+                try:
+                    data = tool["handler"](args)
+                finally:
+                    _principal.reset(restore)
+            else:
+                data = tool["handler"](args)
         except ValueError as exc:
             return _result(req_id, {
                 "content": [{"type": "text", "text": str(exc)}],
@@ -703,7 +769,7 @@ def _handle(message):
             logger.exception("MCP tool %s failed", name)
             return _result(req_id, {
                 "content": [{"type": "text",
-                             "text": f"{name} failed inside Keymaker: {type(exc).__name__}: {str(exc)[:300]}"}],
+                             "text": f"{name} failed inside DeftKeys: {type(exc).__name__}: {str(exc)[:300]}"}],
                 "isError": True,
             })
         return _result(req_id, {
@@ -716,20 +782,20 @@ def _handle(message):
 
 @csrf_exempt
 def mcp_endpoint(request):
-    """Single streamable-HTTP MCP route. Auth = same bearer key as the REST API."""
-    if request.method == "GET":
-        # Some clients open a GET stream for server-initiated messages; we don't push any.
-        return HttpResponse(status=405)
-    if request.method != "POST":
-        return HttpResponse(status=405)
-
+    """Single streamable-HTTP MCP route, at /mcp and /mcp/. Auth is a bearer: the
+    shared key, a personal kmu_ key, or a DeftMCP gateway token. Unauthenticated
+    requests of any method get 401 (the gateway's conformance check)."""
     header = request.META.get("HTTP_AUTHORIZATION", "")
     provided = header[7:].strip() if header.startswith("Bearer ") else ""
-    who = resolve_bearer(provided)
+    via_gateway = _is_gateway_token(provided)
+    who = (GATEWAY, None) if via_gateway else resolve_bearer(provided)
     if who is None:
         return JsonResponse(
             _error(None, -32001, "Invalid or missing key"), status=401
         )
+    if request.method != "POST":
+        # Some clients open a GET stream for server-initiated messages; we don't push any.
+        return HttpResponse(status=405)
 
     try:
         payload = json.loads(request.body or b"{}")
@@ -737,9 +803,11 @@ def mcp_endpoint(request):
         return JsonResponse(_error(None, -32700, "Parse error"), status=400)
 
     token = _principal.set(who)
+    via = _via_gateway.set(via_gateway)
     try:
         return _dispatch(payload)
     finally:
+        _via_gateway.reset(via)
         _principal.reset(token)
 
 

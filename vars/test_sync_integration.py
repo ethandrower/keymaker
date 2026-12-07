@@ -1,15 +1,15 @@
 """End-to-end sync integration test — proves the sync works BOTH ways.
 
 Runs the REAL client (`client/dokku_sync.py`) as a subprocess against a live
-Keymaker server (`LiveServerTestCase`) and a FAKE `dokku` binary whose "box" is
+DeftKeys server (`LiveServerTestCase`) and a FAKE `dokku` binary whose "box" is
 just a JSON file. No network, no SSH, no secrets — so it's safe to run on every
 change while building new features.
 
 It mirrors exactly what was verified by hand against the real Demo box:
   1. import accuracy — a freshly-imported env resolves to the box byte-for-byte
      (dry-run reports "no changes"),
-  2. set  — a key added in Keymaker propagates onto the box,
-  3. unset — a key removed (archived) in Keymaker is removed from the box,
+  2. set  — a key added in DeftKeys propagates onto the box,
+  3. unset — a key removed (archived) in DeftKeys is removed from the box,
   4. Dokku-managed / auto keys (DATABASE_URL, DOKKU_*) are NEVER touched.
 """
 import json
@@ -99,7 +99,7 @@ class SyncRoundTripTests(LiveServerTestCase):
             "DOKKU_PROXY_PORT": "80",            # Dokku-owned — must survive
         })
 
-        # Keymaker, seeded to match the box exactly (as a fresh import would).
+        # DeftKeys, seeded to match the box exactly (as a fresh import would).
         self.env = Environment.objects.create(slug="demo", name="Demo")
         Target.objects.create(environment=self.env, label="ec-demo", dokku_app="ec-demo")
         self._put("SECRET_KEY", "s1")
@@ -140,14 +140,14 @@ class SyncRoundTripTests(LiveServerTestCase):
         self.assertIn("no changes", self._sync("--dry-run"))
 
     def test_set_propagates_to_box(self):
-        """A key added in Keymaker is set on the box."""
+        """A key added in DeftKeys is set on the box."""
         self._put("NEW_FLAG", "on")
         out = self._sync()
         self.assertIn("set   NEW_FLAG", out)
         self.assertEqual(self._box().get("NEW_FLAG"), "on")
 
     def test_unset_propagates_to_box(self):
-        """A key removed (archived) in Keymaker is unset on the box."""
+        """A key removed (archived) in DeftKeys is unset on the box."""
         self._put("TEMP_FLAG", "x")
         self._sync()
         self.assertEqual(self._box().get("TEMP_FLAG"), "x")   # arrived first

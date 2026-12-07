@@ -1,4 +1,4 @@
-"""Authentication for Keymaker: people sign in by emailed code; machines use keys.
+"""Authentication for DeftKeys: people sign in by emailed code; machines use keys.
 
 **People.** Sign-in is the Deft platform's: an emailed one-time code through
 django-allauth (Login by Code), no password. Who may sign in is configuration,

@@ -257,13 +257,13 @@ class Variable(models.Model):
 
 class DriftCheck(models.Model):
     """A drift report from the keymaker-drift client: how a target's live config
-    compares to what Keymaker holds. Stores key NAMES only, never values."""
+    compares to what DeftKeys holds. Stores key NAMES only, never values."""
 
     environment = models.ForeignKey(Environment, related_name="drift_checks", on_delete=models.CASCADE)
     target_label = models.CharField(max_length=120, blank=True)
     checked_at = models.DateTimeField(default=timezone.now)
-    on_box_only = models.JSONField(default=list)        # set on the box, absent from Keymaker (new!)
-    in_keymaker_only = models.JSONField(default=list)   # in Keymaker, missing on the box
+    on_box_only = models.JSONField(default=list)        # set on the box, absent from DeftKeys (new!)
+    in_keymaker_only = models.JSONField(default=list)   # in DeftKeys, missing on the box
     value_mismatch = models.JSONField(default=list)     # present both sides, different value
     dokku_managed = models.JSONField(default=list)      # Dokku-owned keys seen on the box (DOKKU_*, GIT_REV,
                                                         # DATABASE_URL…): surfaced for visibility, never synced
@@ -279,7 +279,7 @@ class DriftCheck(models.Model):
 
 
 class IgnoredKey(models.Model):
-    """A key seen on a box that we have decided Keymaker should not own.
+    """A key seen on a box that we have decided DeftKeys should not own.
 
     Without this, every drift check re-reports the same deploy-injected keys
     (APP_VERSION, RELEASE_NOTES_LINK…) as "unadopted" forever, and the real
@@ -316,7 +316,7 @@ class Credential(models.Model):
 
     One Atlassian API token is routinely pasted into several env vars, a
     Bitbucket pipeline and somebody's ~/.trinity/config.yaml. Expiry belongs to
-    the token, not to each copy, so it is tracked once here. Copies Keymaker
+    the token, not to each copy, so it is tracked once here. Copies DeftKeys
     holds are linked as Variables; copies it doesn't hold are named in
     `used_in`. Stores no secret value of its own.
     """
@@ -332,7 +332,7 @@ class Credential(models.Model):
     owner = models.CharField(max_length=150, blank=True, help_text="Whose account issued it")
     rotate_url = models.URLField(max_length=500, blank=True, help_text="Page where it is regenerated")
     scopes = models.TextField(blank=True, help_text="Scopes / permissions to tick when re-issuing")
-    used_in = models.TextField(blank=True, help_text="Places outside Keymaker that hold a copy")
+    used_in = models.TextField(blank=True, help_text="Places outside DeftKeys that hold a copy")
     notes = models.TextField(blank=True)
     issued_on = models.DateField(null=True, blank=True)
     expires_on = models.DateField(null=True, blank=True, help_text="Blank = does not expire")

@@ -6,7 +6,7 @@ class VarsConfig(AppConfig):
     name = "vars"
 
     def ready(self):
-        # An allauth sign-in becomes a Keymaker UI session (vars/auth.py).
+        # An allauth sign-in becomes a DeftKeys UI session (vars/auth.py).
         from allauth.account.signals import user_logged_in
 
         from .auth import on_login

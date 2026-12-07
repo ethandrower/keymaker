@@ -57,7 +57,7 @@ value to show and live in the adoption panel above the table.{% endcomment %}
         {# Status per box, plus the button that fixes it when we hold the value. #}
         <td class="status">
           {% if v.is_managed %}
-            <span class="muted small" title="Dokku owns this key — Keymaker never sets or compares it">— managed</span>
+            <span class="muted small" title="Dokku owns this key — DeftKeys never sets or compares it">— managed</span>
           {% elif not v.sync %}
             <span class="muted small" title="No box in this environment receives this variable">—</span>
           {% else %}
@@ -75,7 +75,7 @@ value to show and live in the adoption panel above the table.{% endcomment %}
             {% endif %}
             {% if user.is_admin and v.pushable %}
               <form method="post" action="{% url 'variables_push' env.slug %}" style="display:inline"
-                    onsubmit="return confirm('Send Keymaker’s value for {{ v.key|escapejs }} to {% for b in v.pushable %}{{ b.label|escapejs }}{% if not forloop.last %}, {% endif %}{% endfor %}?\n\nSets it with --no-restart; the app picks it up on its next restart or deploy.')">
+                    onsubmit="return confirm('Send DeftKeys’s value for {{ v.key|escapejs }} to {% for b in v.pushable %}{{ b.label|escapejs }}{% if not forloop.last %}, {% endif %}{% endfor %}?\n\nSets it with --no-restart; the app picks it up on its next restart or deploy.')">
                 {% csrf_token %}
                 <input type="hidden" name="key" value="{{ v.key }}">
                 <input type="hidden" name="view_target" value="{{ view_target.id|default_if_none:'' }}">

@@ -1,7 +1,7 @@
-"""Drift detection — runs ON the Keymaker host (cron/scheduler).
+"""Drift detection — runs ON the DeftKeys host (cron/scheduler).
 
 Walks every active environment's targets, SSHes to each target's Dokku host to read
-its LIVE config, and compares against what Keymaker holds (resolved for that
+its LIVE config, and compares against what DeftKeys holds (resolved for that
 target). Differences are recorded as DriftCheck rows (key NAMES only, never
 values) so each environment page can show new keys set directly on boxes, missing keys,
 and value drift — plus prove the check ran.
@@ -27,7 +27,7 @@ from vars.models import Environment
 
 
 class Command(BaseCommand):
-    help = "Compare each target's live Dokku config to Keymaker and record drift."
+    help = "Compare each target's live Dokku config to DeftKeys and record drift."
 
     def add_arguments(self, parser):
         parser.add_argument("--env", help="only check this environment slug")

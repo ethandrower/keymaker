@@ -1,5 +1,5 @@
 {% extends "vars/base.html" %}
-{% block title %}{{ env.name }} · Keymaker{% endblock %}
+{% block title %}{{ env.name }} · DeftKeys{% endblock %}
 {% block content %}
 <div class="env-header">
   <div>
@@ -51,7 +51,7 @@
       {% if summary.targets_total %}
         <form method="post" action="{% url 'environment_check' env.slug %}" style="display:inline">
           {% csrf_token %}
-          <button class="btn small" type="submit" title="Compare every box in this environment to Keymaker now">Check all</button>
+          <button class="btn small" type="submit" title="Compare every box in this environment to DeftKeys now">Check all</button>
         </form>
       {% endif %}
       {% if user.is_admin %}
@@ -77,7 +77,7 @@
   {% endif %}
 
   <table class="mini">
-    <thead><tr><th>Label</th><th>Host / IP</th><th>Dokku app</th><th>Domain</th><th>Compared to Keymaker</th><th></th></tr></thead>
+    <thead><tr><th>Label</th><th>Host / IP</th><th>Dokku app</th><th>Domain</th><th>Compared to DeftKeys</th><th></th></tr></thead>
     <tbody>
       {% for r in target_rows %}
         {% with t=r.target c=r.check %}
@@ -103,7 +103,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="target" value="{{ t.id }}">
                 <input type="hidden" name="view_target" value="{{ view_target.id|default_if_none:'' }}">
-                <button class="btn small" type="submit" title="Compare {{ t.label }}'s live config to Keymaker now">Check</button>
+                <button class="btn small" type="submit" title="Compare {{ t.label }}'s live config to DeftKeys now">Check</button>
               </form>
             {% endif %}
             {% if user.is_admin %}
@@ -201,7 +201,7 @@
         · {% include "vars/_check_now.html" %}</span>
       {% if user.is_admin and pushable_n %}
         <form method="post" action="{% url 'variables_push' env.slug %}" style="display:inline; float:right"
-              onsubmit="return confirm('Send {{ pushable_n }} value(s) from Keymaker to {% if view_target %}{{ view_target.label|escapejs }}{% else %}every box that is missing or differs{% endif %}?\n\nSet with --no-restart; each app picks them up on its next restart or deploy.')">
+              onsubmit="return confirm('Send {{ pushable_n }} value(s) from DeftKeys to {% if view_target %}{{ view_target.label|escapejs }}{% else %}every box that is missing or differs{% endif %}?\n\nSet with --no-restart; each app picks them up on its next restart or deploy.')">
           {% csrf_token %}
           <input type="hidden" name="all" value="1">
           <input type="hidden" name="view_target" value="{{ view_target.id|default_if_none:'' }}">
@@ -214,8 +214,8 @@
   <p class="muted small sync-legend">
     <span class="sync-dot synced">●</span> in sync ·
     <span class="sync-dot drifted">◐</span> value differs ·
-    <span class="sync-dot keymaker_only">○</span> in Keymaker, not on box ·
-    <span class="sync-dot server_only">◆</span> on box, not in Keymaker ·
+    <span class="sync-dot keymaker_only">○</span> in DeftKeys, not on box ·
+    <span class="sync-dot server_only">◆</span> on box, not in DeftKeys ·
     <span class="sync-dot unknown">?</span> not checked in {{ stale_after_hours }}h
   </p>
 

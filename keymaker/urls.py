@@ -61,4 +61,5 @@ urlpatterns = [
 
     # MCP server (streamable HTTP transport) — same bearer key as the REST API
     path("mcp", mcp_endpoint, name="mcp"),
+    path("mcp/", mcp_endpoint, name="mcp_slash"),     # DeftMCP contract URL
 ]

@@ -1,6 +1,6 @@
-# Keymaker
+# DeftKeys
 
-> *The Keymaker makes the keys.* — environment & secret management for CiteMed.
+> Environment, secret and personal token management for the Deft platform (formerly Keymaker).
 
 A small server where developers and AI agents read key/values per **environment**
 (staging, production, per-dev, local); admins update them. Secrets are
@@ -75,6 +75,7 @@ docker compose exec web python manage.py test vars
 | `MAILGUN_ACCESS_KEY` / `MAILGUN_SERVER_NAME` | Sends sign-in codes and personal expiry alerts (console backend when unset) |
 | `KEYMAKER_SLACK_WEBHOOK_URL` | Incoming webhook for credential expiry alerts (or use the two below) |
 | `KEYMAKER_SLACK_BOT_TOKEN` / `KEYMAKER_SLACK_CHANNEL` | Bot token + channel id for expiry alerts via `chat.postMessage` |
+| `KEYMAKER_MCP_TOKENS` | DeftMCP gateway tokens, `label:secret,...`. A call on one acts as the person the gateway names; see DeftMCP below |
 
 ## Auth: people sign in by email code, machines use keys
 
@@ -137,19 +138,19 @@ Tokens that expire (Atlassian API tokens, Bitbucket repo/project/workspace
 access tokens, GitHub PATs) are tracked as **credentials** on the **Expiry**
 page. A credential is the issued token, not a copy of it: it carries the expiry
 date, the **page to rotate it at**, the **scopes** to tick when re-issuing,
-whose account issued it, and where else it lives outside Keymaker (pipeline
+whose account issued it, and where else it lives outside DeftKeys (pipeline
 variables, `~/.trinity/config.yaml`). It stores no value of its own.
 
 - **Link the copies.** Variables holding the token are linked to it. Start from
-  the ⏱ next to any variable: Keymaker finds every other variable holding the
+  the ⏱ next to any variable: DeftKeys finds every other variable holding the
   same value, across environments, and offers to link them too.
 - **Rotate once.** After re-issuing the token, paste the new value into *Record
   a rotation*: it is written to every linked variable (optionally pushed to the
   servers with `--no-restart`), and the next expiry is set from the token's
-  lifetime. The copies outside Keymaker are listed for you to update by hand.
+  lifetime. The copies outside DeftKeys are listed for you to update by hand.
 - **Where it came from.** Atlassian and GitHub prefix their tokens (`ATATT…` API
   token, `ATCTT…` Bitbucket access token, `ATBB…` retired app password,
-  `github_pat_…`, `ghp_…`), so Keymaker names the issuer and fills in the rotate
+  `github_pat_…`, `ghp_…`), so DeftKeys names the issuer and fills in the rotate
   page from the value itself. Variables holding such a token that no credential
   tracks show an **Untracked** chip and are listed under **Untracked Tokens** on
   the Expiry page (one row per token, however many environments hold it);
@@ -162,6 +163,23 @@ variables, `~/.trinity/config.yaml`). It stores no value of its own.
   `KEYMAKER_SLACK_BOT_TOKEN` + `KEYMAKER_SLACK_CHANNEL`.
 - **Agents.** MCP tools `keymaker_list_credentials`, `keymaker_save_credential`,
   `keymaker_rotate_credential`; REST `GET /api/v1/credentials?due=1`.
+
+## DeftMCP (the platform's one MCP entryway)
+
+DeftKeys is a backend of the DeftMCP gateway (`https://deft-mcp.citemed.com/mcp`),
+namespace `keys`: through the gateway its tools appear as `keys__get_variables`,
+`keys__set_variable`, and so on. Same rules as DeftTrust:
+
+- The gateway calls with its own token from `KEYMAKER_MCP_TOKENS` and names the person
+  it authenticated in `_meta["deftmcp/principal"]`. DeftKeys honours that name **only**
+  on a gateway token, refuses a call that names nobody, and requires the person to be on
+  `ADMIN_EMAILS` / `MEMBER_EMAILS`. They then have exactly what their own `kmu_` key gives.
+- Every tool carries `readOnlyHint`. The gateway opens writes per tool; the ones meant to
+  be open are `set_variable` and `save_credential` (store your own tokens with
+  `environment: "me"`). `push: true` is refused through the gateway: push from DeftKeys.
+- The endpoint answers at `/mcp` and `/mcp/`; an unauthenticated request gets `401`.
+- Direct connections (`keymaker.citemed.com/mcp` with a `kmu_` key or the shared key)
+  still work and keep the `keymaker_` tool names, for existing clients.
 
 ## API (for agents & the sync client)
 
@@ -189,7 +207,7 @@ UI users can also click **⬇ Download .env** on any environment page (with an
 
 ## For Claude / agents — quickstart
 
-Keymaker is built to be driven by agents: one base URL, one key, native MCP tools.
+DeftKeys is built to be driven by agents: one base URL, one key, native MCP tools.
 Setup is **once per machine** and takes a minute.
 
 ### 1. Get the right key
@@ -291,7 +309,7 @@ curl -s -X DELETE -H "Authorization: Bearer $KEYMAKER_KEY" \
 
 ### MCP tools
 
-Keymaker speaks **MCP** at `POST /mcp` (streamable HTTP transport) — not a separate
+DeftKeys speaks **MCP** at `POST /mcp` (streamable HTTP transport) — not a separate
 process, just one more route in the same Django app behind the same bearer key.
 
 Tools exposed (discoverable via `tools/list`):
@@ -307,13 +325,13 @@ Tools exposed (discoverable via `tools/list`):
 | `keymaker_check_drift` | Run a drift check now and return the fresh status. | reads |
 | `keymaker_set_variable` | Upsert a key (optional `target`, `label`). `push: true` also sends it to the server(s). | only with `push` |
 | `keymaker_archive_variable` | Soft-delete a key (restorable in the UI). Does not remove it from servers. | no |
-| `keymaker_push_variables` | Send Keymaker's values to servers that lack them or differ (`keys`, or `all: true`). | writes, `--no-restart` |
-| `keymaker_adopt_variables` | Pull keys that exist only on a server into Keymaker, reading their live values. | reads |
-| `keymaker_ignore_keys` | Stop reporting keys Keymaker shouldn't manage (e.g. `APP_VERSION`). | no |
+| `keymaker_push_variables` | Send DeftKeys's values to servers that lack them or differ (`keys`, or `all: true`). | writes, `--no-restart` |
+| `keymaker_adopt_variables` | Pull keys that exist only on a server into DeftKeys, reading their live values. | reads |
+| `keymaker_ignore_keys` | Stop reporting keys DeftKeys shouldn't manage (e.g. `APP_VERSION`). | no |
 | `keymaker_create_environment` | Create an environment (idempotent by slug). | no |
 | `keymaker_save_target` | Register or update a server in an environment (matched by label). | no |
 
-**Keymaker's record and a server's live config are two separate things.** Setting a
+**DeftKeys's record and a server's live config are two separate things.** Setting a
 variable changes the record only. Nothing copies it to a server until you push —
 `keymaker_push_variables`, `push: true` on set, or **send →** in the UI. Pushes use
 `dokku config:set --no-restart`: the value is on the server immediately and the app
@@ -338,26 +356,26 @@ Agent rules of thumb: `DELETE` archives (recoverable), it never destroys;
 
 [`client/dokku_sync.py`](client/README.md) is a pull-based alternative: installed on
 a Dokku host, it polls `/revision` and applies changes itself. **It is not running
-on any host today** — values reach servers by an explicit push from Keymaker (above).
-Unlike a push, the client also *unsets* keys Keymaker lacks, so adopt or ignore a
+on any host today** — values reach servers by an explicit push from DeftKeys (above).
+Unlike a push, the client also *unsets* keys DeftKeys lacks, so adopt or ignore a
 server's own keys before ever turning it on.
 
 ## Drift detection
 
-A scheduled job compares each target's **live** Dokku config against what Keymaker
+A scheduled job compares each target's **live** Dokku config against what DeftKeys
 holds and records the differences as `DriftCheck` rows (key **names** only, never
 values). Every environment page then shows, per key, how it compares to each box
-it belongs on — in sync, value differs, in Keymaker but not on the box, on the box
-but not in Keymaker, or **not checked** (no check in 48h; never rendered as green).
+it belongs on — in sync, value differs, in DeftKeys but not on the box, on the box
+but not in DeftKeys, or **not checked** (no check in 48h; never rendered as green).
 
 Three actions close the loop, all from the environment page (there is no separate
 Checks page — **Check** sits on each target and on the environment):
 
 | Situation | Action | What it does |
 |---|---|---|
-| On the box, not in Keymaker | **Store in Keymaker** (selected, or all at once) | Reads the live value off the box and stores it (checks carry names only, so this is the one path that fetches a value from a server) |
+| On the box, not in DeftKeys | **Store in DeftKeys** (selected, or all at once) | Reads the live value off the box and stores it (checks carry names only, so this is the one path that fetches a value from a server) |
 | On the box, and we don't want it | **Ignore** | Records a reversible decision so deploy-injected keys stop being reported |
-| In Keymaker, box missing it or disagreeing | **send →** per key, or **Send all** | `dokku config:set --no-restart` — the value lands now, the app picks it up on its next restart or deploy |
+| In DeftKeys, box missing it or disagreeing | **send →** per key, or **Send all** | `dokku config:set --no-restart` — the value lands now, the app picks it up on its next restart or deploy |
 
 Adopt and push re-run the check on the box they touched, so the status you land
 back on is measured rather than assumed. Only keys a check actually flagged can
@@ -368,7 +386,7 @@ be pushed, so this can't be used to blanket-overwrite a box.
   Verify with `dokku cron:list keymaker`; run on demand with
   `dokku run keymaker python manage.py drift_check`.
 - **SSH access** — the command SSHes into each Dokku host as a restricted `dokku`
-  user. Set `KEYMAKER_SSH_KEY_B64` (base64 of the private key) on the Keymaker
+  user. Set `KEYMAKER_SSH_KEY_B64` (base64 of the private key) on the DeftKeys
   app, and run [`client/setup-drift.sh`](client/setup-drift.sh) **once** to
   register the matching public key on the hosts. Without this, drift checks
   record an error instead of data.

@@ -113,7 +113,7 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .sync-legend { margin: 0 0 10px; }
 .sync-legend .sync-dot { margin-left: 6px; }
 
-/* Adoption panel: keys on the box that Keymaker doesn't hold. */
+/* Adoption panel: keys on the box that DeftKeys doesn't hold. */
 .adopt-panel {
   border: 1px solid var(--secret); border-radius: 10px;
   background: rgba(176, 124, 255, .06); padding: 10px 12px; margin: 0 0 14px;

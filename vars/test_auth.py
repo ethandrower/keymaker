@@ -271,6 +271,78 @@ class AgentStoresMyTokensTests(AuthTestBase):
             call_command("issue_api_key", "stranger@gmail.com", "x", stdout=StringIO())
 
 
+GATEWAY_TOKEN = "gw-secret-123"
+
+
+@override_settings(KEYMAKER_MCP_TOKENS=f"deftmcp:{GATEWAY_TOKEN}")
+class DeftMCPGatewayTests(AuthTestBase):
+    """DeftKeys as a DeftMCP backend: gateway token + _meta principal = that person."""
+
+    def _gw(self, method, params=None, principal=None, key=GATEWAY_TOKEN, path="/mcp/"):
+        params = dict(params or {})
+        if principal:
+            params["_meta"] = {"deftmcp/principal": principal}
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return self.client.post(path, data=json.dumps(body), content_type="application/json",
+                                HTTP_AUTHORIZATION=f"Bearer {key}").json()
+
+    def _call(self, name, args=None, **kw):
+        return self._gw("tools/call", {"name": name, "arguments": args or {}}, **kw)["result"]
+
+    def test_unauthenticated_get_is_401_on_both_urls(self):
+        for path in ("/mcp/", "/mcp"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+
+    def test_gateway_sees_unprefixed_tools_with_hints(self):
+        tools = self._gw("tools/list")["result"]["tools"]
+        names = {t["name"] for t in tools}
+        self.assertIn("set_variable", names)
+        self.assertFalse(any(n.startswith("keymaker_") for n in names))
+        self.assertTrue(all("readOnlyHint" in t["annotations"] for t in tools))
+        # direct clients keep their names
+        direct = self.client.post("/mcp", data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+                                  content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {SHARED_KEY}")
+        self.assertIn("keymaker_set_variable", {t["name"] for t in direct.json()["result"]["tools"]})
+
+    def test_gateway_stores_my_token_as_me(self):
+        r = self._call("set_variable", {"environment": "me", "key": "ATLASSIAN_API_TOKEN", "value": ATL},
+                       principal=ADMIN)
+        self.assertFalse(r.get("isError"), r)
+        r = self._call("save_credential", {"link": ["me:ATLASSIAN_API_TOKEN"], "expires_on": "2027-03-01"},
+                       principal=ADMIN)
+        cred = Credential.all_objects.get(id=r["structuredContent"]["id"])
+        self.assertEqual(cred.private_to, auth.appuser_for_email(ADMIN))
+        self.assertTrue(AuditLog.objects.filter(actor__contains="(deftmcp)").exists())
+        # another person through the same gateway cannot see it
+        r = self._call("get_variables", {"environment": Environment.personal_for(auth.appuser_for_email(ADMIN)).slug},
+                       principal=MEMBER)
+        self.assertTrue(r["isError"])
+
+    def test_no_principal_is_refused(self):
+        r = self._call("list_environments")
+        self.assertTrue(r["isError"])
+        self.assertIn("named nobody", r["content"][0]["text"])
+
+    def test_unlisted_principal_is_refused(self):
+        r = self._call("list_environments", principal="stranger@gmail.com")
+        self.assertTrue(r["isError"])
+
+    def test_principal_ignored_on_other_keys(self):
+        # A member's own key naming the admin still acts as the member.
+        raw = self._key_for(self.member)
+        r = self._gw("tools/call", {"name": "keymaker_create_environment",
+                                    "arguments": {"slug": "sneaky", "name": "Sneaky"}},
+                     principal=ADMIN, key=raw)["result"]
+        self.assertTrue(r["isError"])
+        self.assertFalse(Environment.all_objects.filter(slug="sneaky").exists())
+
+    def test_push_is_refused_through_the_gateway(self):
+        r = self._call("set_variable", {"environment": "me", "key": "X", "value": "y", "push": True},
+                       principal=ADMIN)
+        self.assertTrue(r["isError"])
+        self.assertIn("DeftMCP", r["content"][0]["text"])
+
+
 class PrivateCredentialTests(AuthTestBase):
     def test_tracking_a_personal_token_makes_a_private_credential(self):
         self._as(self.member)

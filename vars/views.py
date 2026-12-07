@@ -160,7 +160,7 @@ def environment_detail(request, slug):
             "managed_keys": settings.KEYMAKER_MANAGED_KEYS,
             "target_rows": ops.target_rows(env, checks),   # per-box check status
             "pushable_n": sum(len(v.pushable) for v in variables),
-            "adoptions": adoptions,            # on the box, not in Keymaker — triage
+            "adoptions": adoptions,            # on the box, not in DeftKeys — triage
             "ignored": sync.ignored_rows(env, view_target=view_target),
             "summary": sync.summarize(variables, adoptions, checks, targets),
             "stale_after_hours": int(sync.STALE_AFTER.total_seconds() // 3600),
@@ -190,7 +190,7 @@ def _names(items, limit=8):
 @login_required
 @require_POST
 def environment_check(request, slug):
-    """Compare this environment's boxes to Keymaker now (one target, or all)."""
+    """Compare this environment's boxes to DeftKeys now (one target, or all)."""
     env = _env(request, slug)
     view_target = _env_target(env, request.POST.get("view_target"))
     target = _env_target(env, request.POST.get("target"))
@@ -217,7 +217,7 @@ def variables_adopt(request, slug):
                   view_target=view_target, all_keys=request.POST.get("all") == "1")
     if r["adopted"]:
         per_box = sorted({a["key"] for a in r["adopted"] if a["scope"] != "all targets"})
-        messages.success(request, f"Stored {len({a['key'] for a in r['adopted']})} key(s) in Keymaker: "
+        messages.success(request, f"Stored {len({a['key'] for a in r['adopted']})} key(s) in DeftKeys: "
                                   + _names({a["key"] for a in r["adopted"]}))
         if per_box and len(env.targets.all()) > 1:
             messages.info(request, f"{len(per_box)} kept as per-box overrides because the boxes "
@@ -806,7 +806,7 @@ def credential_rotate(request, cred_id):
     for e in r["push_errors"]:
         messages.error(request, f"Couldn't push {e}")
     if r["also_update"]:
-        messages.warning(request, f"Also update the copies outside Keymaker: {r['also_update']}")
+        messages.warning(request, f"Also update the copies outside DeftKeys: {r['also_update']}")
     return redirect("credential_detail", cred_id=cred.id)
 
 

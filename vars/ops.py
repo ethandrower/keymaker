@@ -57,7 +57,7 @@ def sync_state(env, view_target=None):
 
 
 def checkable(target):
-    """A box Keymaker can actually reach: a Dokku app on a named host."""
+    """A box DeftKeys can actually reach: a Dokku app on a named host."""
     return bool(sync.checkable_targets([target]))
 
 
@@ -122,7 +122,7 @@ def report(env, view_target=None):
 # --- check ---------------------------------------------------------------
 
 def check(env, actor, target=None):
-    """Compare the environment's boxes to Keymaker right now."""
+    """Compare the environment's boxes to DeftKeys right now."""
     targets = [t for t in env.targets.all() if checkable(t)]
     if target is not None:
         if not checkable(target):
@@ -146,7 +146,7 @@ def _recheck(env, touched, actor):
 # --- adopt ---------------------------------------------------------------
 
 def adopt(env, actor, keys=None, view_target=None, all_keys=False):
-    """Take keys that exist on a box into Keymaker, reading their live values.
+    """Take keys that exist on a box into DeftKeys, reading their live values.
 
     Drift checks carry key names only, so this is the one path that fetches a
     value from a server. Every box that has the key is read. When the key is on
@@ -216,7 +216,7 @@ def adopt(env, actor, keys=None, view_target=None, all_keys=False):
 # --- ignore --------------------------------------------------------------
 
 def ignore(env, actor, keys, reason="", view_target=None):
-    """Record a decision that Keymaker should not own these on-box keys."""
+    """Record a decision that DeftKeys should not own these on-box keys."""
     scope = view_target.label if view_target else ""
     done = []
     for key in [k for k in (keys or []) if k]:
@@ -241,7 +241,7 @@ def unignore(env, actor, ignored):
 
 def push(env, actor, keys=None, view_target=None, only_target=None, all_flagged=False,
          force=False):
-    """Send Keymaker's value to the box(es) that lack it or disagree.
+    """Send DeftKeys's value to the box(es) that lack it or disagree.
 
     `dokku config:set --no-restart`: the value lands now and the app picks it up
     on its next restart or deploy. Only keys the latest check flagged as missing

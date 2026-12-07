@@ -223,7 +223,7 @@ class McpTests(TestCase):
 
     def test_initialize_advertises_tools(self):
         result = self._rpc("initialize").json()["result"]
-        self.assertEqual(result["serverInfo"]["name"], "keymaker")
+        self.assertEqual(result["serverInfo"]["name"], "deftkeys")
         self.assertIn("tools", result["capabilities"])
 
     def test_tools_list(self):
@@ -519,7 +519,7 @@ class DriftCheckCommandTests(TestCase):
 
     def test_detects_all_three_drift_kinds(self):
         # API_TOKEN value changed on the box, SECRET_KEY missing on the box (in
-        # Keymaker only), EXTRA snuck in directly on the box.
+        # DeftKeys only), EXTRA snuck in directly on the box.
         self._run({"API_TOKEN": "changed", "EXTRA": "x"})
         check = DriftCheck.objects.get(environment=self.env, target_label="boxA")
         self.assertFalse(check.in_sync)
@@ -528,7 +528,7 @@ class DriftCheckCommandTests(TestCase):
         self.assertEqual(check.value_mismatch, ["API_TOKEN"])
 
     def test_managed_keys_excluded_from_comparison(self):
-        # Even though DATABASE_URL is in Keymaker and absent from live, it is
+        # Even though DATABASE_URL is in DeftKeys and absent from live, it is
         # managed and must not register as drift.
         self._run({"SECRET_KEY": "km", "API_TOKEN": "km-tok"})
         check = DriftCheck.objects.get(environment=self.env, target_label="boxA")
@@ -764,7 +764,7 @@ class SyncDiffTests(TestCase):
 
     def test_dokku_auto_keys_never_unset(self):
         """Regression: Dokku's own keys (DOKKU_*, GIT_REV) live on every box but
-        are never stored in Keymaker. The sync must leave them alone, not unset
+        are never stored in DeftKeys. The sync must leave them alone, not unset
         them (which would strip routing/proxy config and force a restart). The
         ignore rule must match the import client + drift_check."""
         mod = self._mod()
@@ -1024,7 +1024,7 @@ class EnvironmentDetailFilterTests(TestCase):
 
 
 class ScanReconcileTests(TestCase):
-    """The keymaker_scan reconciler's pure scanning brain (no Keymaker/LLM/network):
+    """The keymaker_scan reconciler's pure scanning brain (no DeftKeys/LLM/network):
     reference counting, MISSING-key extraction, dynamic-access detection, and the
     directory/extension filtering that keeps .env declarations from self-confirming."""
 
@@ -1122,7 +1122,7 @@ class SyncStatusTests(TestCase):
     """Per-variable sync status against the boxes, derived from the latest DriftCheck.
 
     The states must stay honest in both directions: a key we never checked reads
-    `unknown`, never `synced`; a key set on the box but absent from Keymaker gets a
+    `unknown`, never `synced`; a key set on the box but absent from DeftKeys gets a
     real row rather than a footnote."""
 
     def setUp(self):
@@ -1192,7 +1192,7 @@ class SyncStatusTests(TestCase):
         self.assertEqual(sorted(b.status for b in rows["DIFFERS"].sync), [sync.DRIFTED, sync.SYNCED])
 
     def test_server_only_key_goes_to_the_adoption_panel_not_the_table(self):
-        """Keymaker holds no value for it, so it is triage — not a variable row."""
+        """DeftKeys holds no value for it, so it is triage — not a variable row."""
         self._check("boxA", on_box=["STRAY_KEY"])
         self._check("boxB")
         self._login()
@@ -1494,7 +1494,7 @@ class SyncActionTests(TestCase):
 class McpOperationsTests(TestCase):
     """The MCP must be able to do what the environment page can: an agent that can
     only read, or that can set a value which never reaches a server, will route
-    around Keymaker with `dokku config:set` — which is exactly what happened."""
+    around DeftKeys with `dokku config:set` — which is exactly what happened."""
 
     def setUp(self):
         crypto._fernet = None

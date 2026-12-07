@@ -5,7 +5,7 @@ server and the daily `credential_alerts` job. Nothing here touches a request.
 
 A Credential is the issued token (an Atlassian API token, a Bitbucket repo
 access token). Variables holding a copy of it are linked to it, so rotating the
-credential can write the new value into every copy at once. Copies Keymaker
+credential can write the new value into every copy at once. Copies DeftKeys
 doesn't hold (pipeline repo variables, ~/.trinity/config.yaml) are listed in
 `used_in` as a checklist for the human doing the rotation.
 """
@@ -82,7 +82,7 @@ PROVIDERS = {
 }
 
 # How a token announces where it came from. Atlassian and GitHub both prefix
-# their tokens, so the value alone names the issuer; this is what lets Keymaker
+# their tokens, so the value alone names the issuer; this is what lets DeftKeys
 # fill in the rotate page without anyone remembering it. Only issuers whose
 # tokens carry an expiry are listed: a Slack or Anthropic key never lapses, and
 # flagging it would bury the ones that do.
@@ -138,7 +138,7 @@ def suggested_fields(variable):
 
 
 def untracked(user=None):
-    """Tokens Keymaker holds that expire but nobody is tracking.
+    """Tokens DeftKeys holds that expire but nobody is tracking.
 
     Recognised by prefix only (see TOKEN_PREFIXES), so this never guesses. The
     same token pasted into several environments is one row, not several. Values
@@ -497,7 +497,7 @@ def pending_alerts(today=None, now=None):
 def digest_text(items, today=None):
     """Slack mrkdwn: one line per credential, with the rotate link up front."""
     base = (getattr(settings, "KEYMAKER_BASE_URL", "") or "").rstrip("/")
-    lines = [":key: *Keymaker: credentials to rotate*"]
+    lines = [":key: *DeftKeys: credentials to rotate*"]
     for c, _ in sorted(items, key=lambda i: i[0].expires_on):
         icon = ":red_circle:" if status(c, today) == EXPIRED else ":large_orange_circle:"
         parts = [f"{icon} *{c.name}* {when_text(c, today)} ({c.expires_on:%-d %b %Y})"]
@@ -510,7 +510,7 @@ def digest_text(items, today=None):
         if c.rotate_url:
             links.append(f"<{c.rotate_url}|Rotate>")
         if base:
-            links.append(f"<{base}/credentials/{c.id}/|Keymaker>")
+            links.append(f"<{base}/credentials/{c.id}/|DeftKeys>")
         if links:
             parts.append(" · ".join(links))
         lines.append(" · ".join(parts))
@@ -595,7 +595,7 @@ def email_owner(address, slack_text):
     body = re.sub(r"<([^|>]+)\|([^>]+)>", r"\2: \1", slack_text)
     body = re.sub(r":[a-z_]+:\s*", "", body).replace("*", "")
     try:
-        send_mail("Keymaker: your tokens to rotate", body, None, [address])
+        send_mail("DeftKeys: your tokens to rotate", body, None, [address])
     except Exception as exc:  # noqa: BLE001 - one bad mailbox must not stop the run
         logger.warning("Expiry email to %s failed: %s", address, exc)
         return False
