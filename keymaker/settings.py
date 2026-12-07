@@ -28,20 +28,82 @@ KEYMAKER_MASTER_KEYS = _env_list("KEYMAKER_MASTER_KEY")
 # (Authorization: Bearer <key>). Everyone who has it is an admin. Blank = open
 # (passwordless local dev only — production MUST set it). Rotate by changing it.
 KEYMAKER_KEY = os.environ.get("KEYMAKER_KEY", "")
+# DeftMCP gateway tokens, "label:secret,..." (deft-hq MCP-CONTRACT). A call on one
+# of these acts as the person the gateway names in _meta["deftmcp/principal"].
+KEYMAKER_MCP_TOKENS = os.environ.get("KEYMAKER_MCP_TOKENS", "")
 KEYMAKER_BASE_URL = os.environ.get("KEYMAKER_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # Keys that Dokku manages itself — never synced, flagged read-only in the UI.
 KEYMAKER_MANAGED_KEYS = _env_list("KEYMAKER_MANAGED_KEYS", "DATABASE_URL,REDIS_URL")
+
+# Credential expiry alerts (manage.py credential_alerts). An incoming webhook, or
+# a bot token + channel. Unset = alerts show in the UI only.
+KEYMAKER_SLACK_WEBHOOK_URL = os.environ.get("KEYMAKER_SLACK_WEBHOOK_URL", "")
+KEYMAKER_SLACK_BOT_TOKEN = os.environ.get("KEYMAKER_SLACK_BOT_TOKEN", "")
+KEYMAKER_SLACK_CHANNEL = os.environ.get("KEYMAKER_SLACK_CHANNEL", "")
 
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    "django.contrib.sites",
     "django.contrib.staticfiles",
     "rest_framework",
-    "vars",
+    "vars",            # before allauth, so vars/templates/account/ overrides its pages
+    "anymail",
+    "allauth",
+    "allauth.account",
 ]
+
+# --- people: emailed-code sign-in (the DeftTrust pattern; see vars/auth.py) ---
+# Configuration, not data: adding an admin is a reviewed deploy, not a row. Empty
+# = nobody signs in by email (and the transition key login stays on).
+ADMIN_EMAILS = _env_list("ADMIN_EMAILS")
+MEMBER_EMAILS = _env_list("MEMBER_EMAILS")
+KEYMAKER_ALLOW_KEY_LOGIN = _env_bool("KEYMAKER_ALLOW_KEY_LOGIN", default=False)
+
+SITE_ID = 1
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+ACCOUNT_ADAPTER = "vars.adapters.AccountAdapter"
+ACCOUNT_FORMS = {"request_login_code": "vars.adapters.RequestLoginCodeForm"}
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_EMAIL_VERIFICATION = "none"
+ACCOUNT_LOGIN_BY_CODE_ENABLED = True
+ACCOUNT_LOGIN_BY_CODE_REQUIRED = True
+ACCOUNT_LOGIN_BY_CODE_TIMEOUT = 300
+ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS = 3
+# The code is short, so the number of guesses is what matters.
+ACCOUNT_RATE_LIMITS = {"login_by_code": "3/m/key", "request_login_code": "3/m/key"}
+ACCOUNT_PREVENT_ENUMERATION = True
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
+ACCOUNT_SESSION_REMEMBER = True
+LOGIN_REDIRECT_URL = "/"
+ACCOUNT_LOGOUT_REDIRECT_URL = "/login"
+
+# Sessions: long and rolling, as on DeftTrust. The mailbox is the credential
+# either way; re-asking every fortnight only teaches people to avoid the tool.
+SESSION_COOKIE_AGE = int(os.environ.get("SESSION_COOKIE_AGE", 60 * 60 * 24 * 90))
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+
+# Mail: Mailgun over HTTP, the same credentials as the sibling apps. Console
+# locally, so the sign-in code is readable in the runserver log.
+MAILGUN_ACCESS_KEY = os.environ.get("MAILGUN_ACCESS_KEY", "")
+MAILGUN_SERVER_NAME = os.environ.get("MAILGUN_SERVER_NAME", "")
+ANYMAIL = {
+    "MAILGUN_API_KEY": MAILGUN_ACCESS_KEY,
+    "MAILGUN_SENDER_DOMAIN": MAILGUN_SERVER_NAME,
+    "SEND_DEFAULTS": {"track_opens": False, "track_clicks": False},
+}
+EMAIL_BACKEND = ("anymail.backends.mailgun.EmailBackend" if MAILGUN_ACCESS_KEY
+                 else os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"))
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DeftKeys <noreply@notification.citemed.com>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -52,6 +114,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
 ]
 
 ROOT_URLCONF = "keymaker.urls"

@@ -1,12 +1,12 @@
-"""Per-variable sync status: how each Keymaker variable compares to what is
+"""Per-variable sync status: how each DeftKeys variable compares to what is
 actually set on each target box, derived from that target's latest DriftCheck.
 
 Five states, every one of them *derived from a real check* — never assumed:
 
     synced         present both sides, same value
     drifted        present both sides, different value
-    keymaker_only  held in Keymaker, not yet on the box
-    server_only    set on the box, absent from Keymaker
+    keymaker_only  held in DeftKeys, not yet on the box
+    server_only    set on the box, absent from DeftKeys
     unknown        no check has ever run, or the last one is too old to trust
 
 The `unknown` state matters as much as the others: a green dot drawn from a
@@ -14,7 +14,7 @@ three-week-old check is a lie, and "we never looked" must never render the same
 as "we looked and it matched". For the same reason every status carries the
 timestamp it came from, so the UI can always answer "says who, and when?".
 
-Keys found on a box but absent from Keymaker are not variable rows — they are
+Keys found on a box but absent from DeftKeys are not variable rows — they are
 triage, not configuration. They surface in their own adoption panel above the
 table (`adoption_rows`), where the only two answers are adopt or ignore.
 """
@@ -38,18 +38,18 @@ UNKNOWN = "unknown"
 LABELS = {
     SYNCED: "in sync with the box",
     DRIFTED: "value differs from the box",
-    KEYMAKER_ONLY: "in Keymaker, not on the box",
-    SERVER_ONLY: "on the box, not in Keymaker",
+    KEYMAKER_ONLY: "in DeftKeys, not on the box",
+    SERVER_ONLY: "on the box, not in DeftKeys",
     UNKNOWN: "not checked",
 }
-EDITED_SINCE = "changed in Keymaker since the last check"
+EDITED_SINCE = "changed in DeftKeys since the last check"
 GLYPHS = {SYNCED: "●", DRIFTED: "◐", KEYMAKER_ONLY: "○", SERVER_ONLY: "◆", UNKNOWN: "?"}
 
 # Worst-first, so a row's headline status is its most alarming one.
 SEVERITY = {DRIFTED: 0, SERVER_ONLY: 1, KEYMAKER_ONLY: 2, UNKNOWN: 3, SYNCED: 4}
 MANAGED_SEVERITY = 9  # Dokku owns these; they are outside the sync contract.
 
-# States a "send to app server" push would fix: Keymaker holds a value the box
+# States a "send to app server" push would fix: DeftKeys holds a value the box
 # is missing or disagrees with.
 PUSHABLE = (DRIFTED, KEYMAKER_ONLY)
 
@@ -62,7 +62,7 @@ class BoxStatus:
         self.target_id = target.id
         self.status = status
         self.checked_at = checked_at  # None when never checked or stale
-        # The value changed in Keymaker after the box was last compared: the
+        # The value changed in DeftKeys after the box was last compared: the
         # check's verdict describes a value we no longer hold.
         self.edited_since = edited_since
 
@@ -179,7 +179,7 @@ def is_ignored(ignored, key, target_label):
 
 
 def adoption_rows(targets, checks, known_keys, ignored, view_target=None):
-    """Keys found on a box that Keymaker doesn't hold — the triage list.
+    """Keys found on a box that DeftKeys doesn't hold — the triage list.
 
     Only fresh checks contribute: a stale check's `on_box_only` list is no more
     trustworthy than its green dots. Each row knows every box it was seen on, so

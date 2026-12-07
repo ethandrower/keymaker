@@ -1,6 +1,6 @@
-{% comment %}Triage for keys found on a box that Keymaker doesn't hold.
+{% comment %}Triage for keys found on a box that DeftKeys doesn't hold.
 
-These are deliberately NOT rows in the variables table — Keymaker has no value
+These are deliberately NOT rows in the variables table — DeftKeys has no value
 for them, so there is nothing to show or export. They are a decision queue with
 exactly two answers: adopt (read the value off the box and start managing it) or
 ignore (leave it alone and stop reporting it). Ignoring is recorded and undoable
@@ -14,10 +14,10 @@ so the list below it stays honest about what we chose to look away from.{% endco
       <input type="hidden" name="view_target" value="{{ view_target.id|default_if_none:'' }}">
       <input type="hidden" name="reason" :value="reason">
       <div class="adopt-head">
-        <strong><span class="sync-dot server_only">◆</span> On the box, not in Keymaker</strong>
+        <strong><span class="sync-dot server_only">◆</span> On the box, not in DeftKeys</strong>
         <span class="muted small">{{ adoptions|length }} key{{ adoptions|length|pluralize }} set on
           {% if view_target %}<code>{{ view_target.label }}</code>{% else %}a server{% endif %}
-          that Keymaker doesn't manage. Adopt reads the value off the box.</span>
+          that DeftKeys doesn't manage. Adopt reads the value off the box.</span>
       </div>
       <table class="mini adopt-table">
         <thead>
@@ -45,11 +45,11 @@ so the list below it stays honest about what we chose to look away from.{% endco
       {% if user.is_admin %}
         <div class="adopt-actions">
           <button class="btn small primary" type="submit" name="all" value="1"
-                  onclick="return confirm('Read all {{ adoptions|length }} value(s) off the box and store them in Keymaker?')"
-                  x-show="sel.length === 0">Store all {{ adoptions|length }} in Keymaker</button>
+                  onclick="return confirm('Read all {{ adoptions|length }} value(s) off the box and store them in DeftKeys?')"
+                  x-show="sel.length === 0">Store all {{ adoptions|length }} in DeftKeys</button>
           <button class="btn small primary" type="submit" x-show="sel.length > 0"
-                  @click="if(!confirm('Read '+sel.length+' value(s) off the box and store them in Keymaker?')) $event.preventDefault()">
-            Store in Keymaker <span x-show="sel.length" x-text="'('+sel.length+')'"></span>
+                  @click="if(!confirm('Read '+sel.length+' value(s) off the box and store them in DeftKeys?')) $event.preventDefault()">
+            Store in DeftKeys <span x-show="sel.length" x-text="'('+sel.length+')'"></span>
           </button>
           <button class="btn small" type="submit" formaction="{% url 'variables_ignore' env.slug %}"
                   :disabled="sel.length === 0"
@@ -65,7 +65,7 @@ so the list below it stays honest about what we chose to look away from.{% endco
 
   {% if ignored %}
     <details class="ignored-list">
-      <summary class="muted small">🙈 Ignored ({{ ignored|length }}) — deliberately not managed by Keymaker</summary>
+      <summary class="muted small">🙈 Ignored ({{ ignored|length }}) — deliberately not managed by DeftKeys</summary>
       <table class="mini">
         <thead><tr><th>Key</th><th>Scope</th><th>Reason</th><th>By</th>{% if user.is_admin %}<th></th>{% endif %}</tr></thead>
         <tbody>

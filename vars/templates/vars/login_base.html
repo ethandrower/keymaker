@@ -1,0 +1,23 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sign In{% endblock %} · DeftKeys</title>
+  <link rel="stylesheet" href="{% static 'vars/app.css' %}">
+</head>
+<body class="login-body">
+  <div class="login-card">
+    <h1>🔐 DeftKeys</h1>
+    <p class="muted">{% block subtitle %}Environment &amp; Secret Management{% endblock %}</p>
+
+    {% if messages %}
+      <ul class="messages">
+        {% for m in messages %}<li class="msg {{ m.tags }}">{{ m }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block card %}{% endblock %}
+  </div>
+</body>
+</html>

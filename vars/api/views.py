@@ -9,8 +9,9 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .. import credentials
 from ..exporters import render_dotenv
-from ..models import AuditLog, DriftCheck, Environment, Target, Variable
+from ..models import AuditLog, Credential, DriftCheck, Environment, Target, Variable
 
 
 class TargetNotFound(Exception):
@@ -104,6 +105,10 @@ class EnvironmentsView(APIView):
         slug = (request.data.get("slug") or "").strip()
         if not slug:
             return Response({"detail": "slug is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if (slug.startswith(Environment.PERSONAL_SLUG_PREFIX)
+                or request.data.get("kind") == Environment.KIND_PERSONAL):
+            return Response({"detail": "Personal environments are created by their owner."},
+                            status=status.HTTP_400_BAD_REQUEST)
         env, created = Environment.objects.get_or_create(
             slug=slug,
             defaults={"name": request.data.get("name") or slug,
@@ -134,18 +139,32 @@ class InventoryView(APIView):
         return Response(data)
 
 
+class CredentialsView(APIView):
+    """Tracked credentials and when they expire. `?due=1` = only expiring or
+    expired — what a CI step or shell prompt polls to nag before a token lapses.
+    Names, dates and rotate links only, never values."""
+
+    def get(self, request):
+        today = timezone.localdate()
+        if request.query_params.get("due") == "1":
+            creds = credentials.due(today)
+        else:
+            creds = Credential.objects.filter(archived=False)
+        return Response({"credentials": [credentials.describe(c, today) for c in creds]})
+
+
 class TargetsView(APIView):
     """List or create targets for an environment (idempotent by label)."""
 
     def get(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         return Response({"targets": [
             {"id": t.id, "label": t.label, "host": t.host, "dokku_app": t.dokku_app,
              "domain": t.domain, "local_only": t.local_only} for t in env.targets.all()
         ]})
 
     def post(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         label = (request.data.get("label") or "").strip()
         if not label:
             return Response({"detail": "label is required."}, status=status.HTTP_400_BAD_REQUEST)
@@ -167,7 +186,7 @@ class DriftView(APIView):
     """Receive a drift report from the keymaker-drift client (key names only)."""
 
     def post(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         try:
             target = _resolve_target(env, request.data.get("target"))
         except TargetNotFound as exc:
@@ -197,7 +216,7 @@ class RevisionView(APIView):
     """Cheap change-detection poll for the sync client."""
 
     def get(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         resp = Response({"slug": env.slug, "revision": env.revision})
         resp["ETag"] = f'"{env.revision}"'
         return resp
@@ -207,7 +226,7 @@ class VariablesView(APIView):
     """List values, or set/delete a single key."""
 
     def get(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         try:
             target = _resolve_target(env, request.query_params.get("target"))
         except TargetNotFound as exc:
@@ -247,7 +266,7 @@ class VariableDetailView(APIView):
     def put(self, request, slug, key):
         """Upsert a key at a scope. Body: value, is_secret, optional `target`
         (label/dokku_app/id; omit for all-targets) and `label`."""
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         if key in settings.KEYMAKER_MANAGED_KEYS:
             return Response(
                 {"detail": f"{key} is a managed key and cannot be set here."},
@@ -290,7 +309,7 @@ class VariableDetailView(APIView):
         )
 
     def delete(self, request, slug, key):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
         try:
             target = _resolve_target(env, request.data.get("target"))
         except TargetNotFound as exc:
@@ -324,7 +343,7 @@ class AuditView(APIView):
     """
 
     def post(self, request, slug):
-        env = get_object_or_404(Environment, slug=slug)
+        env = get_object_or_404(Environment.objects, slug=slug)
 
         results = request.data.get("results", {}) or {}
         now = timezone.now()

@@ -1,8 +1,8 @@
-"""Shared drift-check logic — one target's live Dokku config vs. what Keymaker holds.
+"""Shared drift-check logic — one target's live Dokku config vs. what DeftKeys holds.
 
 Used by both the scheduled `drift_check` management command and the on-demand
 "Check" buttons on each environment page and the MCP, so they can never diverge. Reads a
-target's live config over SSH, compares against Keymaker's resolved values, and
+target's live config over SSH, compares against DeftKeys's resolved values, and
 records a DriftCheck row (key NAMES only, never values).
 
 Also the only place that *writes* to a box (`push_values`, used by "send to app
@@ -35,7 +35,7 @@ SKIP_PREFIX = ("DOKKU_",)
 
 
 def meaningful(cfg):
-    """Keys Keymaker actually owns and compares (drops Dokku-managed/auto keys)."""
+    """Keys DeftKeys actually owns and compares (drops Dokku-managed/auto keys)."""
     return {k: v for k, v in cfg.items() if k not in SKIP and not k.startswith(SKIP_PREFIX)}
 
 
@@ -133,7 +133,7 @@ def read_values(ssh_base, host, app, keys):
 def push_values(ssh_base, host, app, values, restart=False):
     """Set keys on a box: `dokku config:set [--no-restart] <app> K=V …`.
 
-    The only write Keymaker makes to a box. Defaults to --no-restart so a UI
+    The only write DeftKeys makes to a box. Defaults to --no-restart so a UI
     click can't bounce production; the caller tells the user the app needs a
     restart or deploy for the change to take effect.
     """
@@ -156,7 +156,7 @@ def push_values(ssh_base, host, app, values, restart=False):
 
 
 def check_one(env, target, ssh_base, actor="drift-cron"):
-    """Compare one target's live config to Keymaker, record a DriftCheck + audit
+    """Compare one target's live config to DeftKeys, record a DriftCheck + audit
     entry, and return (drift_check, managed_added, managed_gone).
 
     Raises RuntimeError / subprocess.TimeoutExpired if the box can't be read —

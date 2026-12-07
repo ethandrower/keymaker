@@ -5,5 +5,5 @@ filter: viewing one box checks that box, viewing all checks all of them.{% endco
   <input type="hidden" name="view_target" value="{{ view_target.id|default_if_none:'' }}">
   {% if view_target %}<input type="hidden" name="target" value="{{ view_target.id }}">{% endif %}
   <button type="submit" class="btn-inline"
-          title="SSH to {% if view_target %}{{ view_target.label }}{% else %}each box{% endif %} and compare its live config to Keymaker right now">check now →</button>
+          title="SSH to {% if view_target %}{{ view_target.label }}{% else %}each box{% endif %} and compare its live config to DeftKeys right now">check now →</button>
 </form>

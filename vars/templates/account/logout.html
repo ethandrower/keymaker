@@ -1,0 +1,8 @@
+{% extends "vars/login_base.html" %}
+{% block title %}Sign Out{% endblock %}
+{% block card %}
+  <form method="post" action="{% url 'account_logout' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn primary block">Sign Out</button>
+  </form>
+{% endblock %}
