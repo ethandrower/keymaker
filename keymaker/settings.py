@@ -54,6 +54,8 @@ INSTALLED_APPS = [
     "anymail",
     "allauth",
     "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.openid_connect",
 ]
 
 # --- people: emailed-code sign-in (the DeftTrust pattern; see vars/auth.py) ---
@@ -74,7 +76,8 @@ ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*"]
 ACCOUNT_EMAIL_VERIFICATION = "none"
 ACCOUNT_LOGIN_BY_CODE_ENABLED = True
-ACCOUNT_LOGIN_BY_CODE_REQUIRED = True
+# Not True: that would ask for an emailed code after a Microsoft sign-in as well.
+ACCOUNT_LOGIN_BY_CODE_REQUIRED = {"password"}
 ACCOUNT_LOGIN_BY_CODE_TIMEOUT = 300
 ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS = 3
 # The code is short, so the number of guesses is what matters.
@@ -83,6 +86,31 @@ ACCOUNT_PREVENT_ENUMERATION = True
 ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
 ACCOUNT_SESSION_REMEMBER = True
 LOGIN_REDIRECT_URL = "/"
+
+# --- Microsoft sign-in (Entra): the Deft platform's shared sign-in, with its 2FA ---
+# The registration is shared by every Deft app; who gets in is still the two lists above.
+SSO_ENABLED = bool(os.environ.get("MICROSOFT_CLIENT_ID"))
+# Emailed codes stay as the fallback during the cutover. Once off, nothing here sends a
+# code or a password reset, so the mailbox alone no longer opens DeftKeys.
+KEYMAKER_ALLOW_CODE_LOGIN = _env_bool("KEYMAKER_ALLOW_CODE_LOGIN", default=True) or not SSO_ENABLED
+SOCIALACCOUNT_ADAPTER = "vars.adapters.MicrosoftAdapter"
+SOCIALACCOUNT_LOGIN_ON_GET = True
+if SSO_ENABLED:
+    _tenant = os.environ.get("MICROSOFT_TENANT_ID", "")
+    # "common" or "organizations" would accept accounts from any company's directory.
+    if _tenant.count("-") != 4 or not os.environ.get("MICROSOFT_SECRET"):
+        raise RuntimeError("Microsoft sign-in needs MICROSOFT_SECRET and our own tenant's id in MICROSOFT_TENANT_ID.")
+    SOCIALACCOUNT_PROVIDERS = {"openid_connect": {"APPS": [{
+        "provider_id": "entra",
+        "name": "Microsoft",
+        "client_id": os.environ["MICROSOFT_CLIENT_ID"],
+        "secret": os.environ["MICROSOFT_SECRET"],
+        "settings": {
+            "server_url": f"https://login.microsoftonline.com/{_tenant}/v2.0",
+            "fetch_userinfo": False,
+            "oauth_pkce_enabled": True,
+        },
+    }]}}
 ACCOUNT_LOGOUT_REDIRECT_URL = "/login"
 
 # Sessions: long and rolling, as on DeftTrust. The mailbox is the credential

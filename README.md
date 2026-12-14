@@ -72,15 +72,22 @@ docker compose exec web python manage.py test vars
 | `KEYMAKER_BASE_URL` | Public URL, used as the CSRF trusted origin in production |
 | `KEYMAKER_MANAGED_KEYS` | Keys never synced/edited (default `DATABASE_URL,REDIS_URL`) |
 | `ADMIN_EMAILS` / `MEMBER_EMAILS` / `KEYMAKER_ALLOW_KEY_LOGIN` | Who signs in by email code; see Auth |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_SECRET` / `MICROSOFT_TENANT_ID` | Microsoft sign-in (the shared "Internal CiteMed SSO" registration). Unset = emailed codes only |
 | `MAILGUN_ACCESS_KEY` / `MAILGUN_SERVER_NAME` | Sends sign-in codes and personal expiry alerts (console backend when unset) |
 | `KEYMAKER_SLACK_WEBHOOK_URL` | Incoming webhook for credential expiry alerts (or use the two below) |
 | `KEYMAKER_SLACK_BOT_TOKEN` / `KEYMAKER_SLACK_CHANNEL` | Bot token + channel id for expiry alerts via `chat.postMessage` |
 | `KEYMAKER_MCP_TOKENS` | DeftMCP gateway tokens, `label:secret,...`. A call on one acts as the person the gateway names; see DeftMCP below |
 
-## Auth: people sign in by email code, machines use keys
+## Auth: people sign in with Microsoft, machines use keys
 
-**People** sign in the Deft platform way (the DeftTrust pattern): enter your work
-email at `/accounts/login/`, receive a one-time code (django-allauth Login by
+**People** sign in with Microsoft (Entra), the Deft platform's shared sign-in, so one
+Microsoft login with its 2FA covers every Deft app. Microsoft proves who you are;
+`ADMIN_EMAILS` / `MEMBER_EMAILS` still decide whether you get in, matched on the
+Microsoft sign-in name. The redirect address registered in Entra is
+`<KEYMAKER_BASE_URL>/accounts/oidc/entra/login/callback/`. `MICROSOFT_TENANT_ID` must
+be our own tenant's id: the app will not start with `common` or `organizations`.
+
+**Fallback: emailed code.** Enter your work email at `/accounts/login/`, receive a one-time code (django-allauth Login by
 Code, sent via Mailgun), enter it. No password, no signup. Codes last 5 minutes,
 3 tries, rate-limited; sessions last 90 days and roll while you use the app.
 
@@ -89,6 +96,7 @@ Code, sent via Mailgun), enter it. No password, no signup. Codes last 5 minutes,
 | `ADMIN_EMAILS` | Read **and change** shared environments and credentials |
 | `MEMBER_EMAILS` | Read shared environments; change only their own tokens |
 | `KEYMAKER_ALLOW_KEY_LOGIN` | `1` keeps the old paste-the-key UI login on (transition) |
+| `KEYMAKER_ALLOW_CODE_LOGIN` | `0` turns emailed codes off, once Microsoft sign-in is on. With this and key login both off, pages go straight to Microsoft |
 
 The lists are configuration, re-checked on every request: removing an address
 signs that person out and disables their API keys. An empty `ADMIN_EMAILS` means

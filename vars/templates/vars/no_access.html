@@ -1,0 +1,7 @@
+{% extends "vars/login_base.html" %}
+{% block title %}No Access{% endblock %}
+{% block subtitle %}No Access{% endblock %}
+{% block card %}
+  <p>Your Microsoft account is not on the DeftKeys access list. Ask a DeftKeys admin to add you.</p>
+  <a href="{% url 'login' %}" class="btn secondary block">Back to Sign In</a>
+{% endblock %}
