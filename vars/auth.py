@@ -1,7 +1,8 @@
-"""Authentication for DeftKeys: people sign in by emailed code; machines use keys.
+"""Authentication for DeftKeys: people sign in with Microsoft; machines use keys.
 
-**People.** Sign-in is the Deft platform's: an emailed one-time code through
-django-allauth (Login by Code), no password. Who may sign in is configuration,
+**People.** Sign-in is the Deft platform's shared one, Microsoft Entra through
+django-allauth, with an emailed one-time code as the fallback until
+`KEYMAKER_ALLOW_CODE_LOGIN=0`. No passwords. Who may sign in is configuration,
 not data: `ADMIN_EMAILS` (read and change shared environments) and
 `MEMBER_EMAILS` (read shared environments). Either way each person gets a
 private **My Tokens** environment nobody else can read. An empty allowlist
@@ -24,6 +25,7 @@ sign-in is mapped onto it in `on_login` below.
 import hmac
 
 from django.conf import settings
+from django.contrib.auth import logout as django_logout
 from django.utils import timezone
 from rest_framework import authentication, exceptions
 
@@ -163,7 +165,8 @@ def current_user(request):
         if ok:
             sync_role(user)
     if not ok:
-        logout_appuser(request)
+        # The Django session too, or allauth sees someone signed in and sends them in circles.
+        django_logout(request)
         return None
     return user
 

@@ -1,0 +1,7 @@
+{% extends "vars/login_base.html" %}
+{% block title %}Sign-In Did Not Finish{% endblock %}
+{% block subtitle %}Sign-In Did Not Finish{% endblock %}
+{% block card %}
+  <p>Microsoft did not complete the sign-in.</p>
+  <a href="{% url 'login' %}" class="btn primary block">Try Again</a>
+{% endblock %}

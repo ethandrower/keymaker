@@ -1,15 +1,18 @@
 {% extends "vars/login_base.html" %}
 {% block title %}Sign In{% endblock %}
 {% block card %}
+  {% include "vars/_microsoft.html" %}
+  {% if allow_code_login %}
   {% for error in form.non_field_errors %}<p class="msg error">{{ error }}</p>{% endfor %}
   <form method="post" action="{% url 'account_request_login_code' %}">
     {% csrf_token %}
     {% if redirect_field_value %}
       <input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">
     {% endif %}
-    <input type="email" name="email" placeholder="Work Email" autocomplete="email" required autofocus
+    <input type="email" name="email" placeholder="Work Email" autocomplete="email" required {% if not sso_enabled %}autofocus{% endif %}
            class="block" style="width:100%;margin:8px 0;">
     {% for error in form.email.errors %}<p class="msg error">{{ error }}</p>{% endfor %}
-    <button type="submit" class="btn primary block">Email Me a Code</button>
+    <button type="submit" class="btn {% if sso_enabled %}secondary{% else %}primary{% endif %} block">Email Me a Code</button>
   </form>
+  {% endif %}
 {% endblock %}

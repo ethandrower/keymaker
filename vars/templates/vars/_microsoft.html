@@ -1,0 +1,4 @@
+{% if sso_enabled %}
+  <a href="{% url 'openid_connect_login' 'entra' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode:'' }}{% endif %}"
+     class="btn primary block" style="margin:8px 0">Sign In With Microsoft</a>
+{% endif %}

@@ -27,6 +27,7 @@ a:hover { text-decoration: underline; }
 .spacer { flex: 1; }
 .whoami { color: var(--muted); margin-right: 12px; }
 .btn-link { color: var(--muted); }
+.topbar .deft-sw__btn { color: #fff; }
 
 /* Layout */
 .layout { display: flex; min-height: calc(100vh - 49px); }

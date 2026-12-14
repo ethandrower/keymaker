@@ -1,11 +1,13 @@
 """UI views (server-rendered + HTMX). Session-authed via AppUser."""
 import functools
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
@@ -16,12 +18,24 @@ from .models import ApiKey, AuditLog, Credential, Environment, IgnoredKey, Targe
 
 # --- decorators -----------------------------------------------------------
 
+def _to_sign_in(request):
+    """Straight to Microsoft once it is the only way in, so arriving from another
+    Deft app needs no click; the sign-in page while there is still a choice."""
+    if settings.SSO_ENABLED and not settings.KEYMAKER_ALLOW_CODE_LOGIN and not auth.key_login_allowed():
+        url = reverse("openid_connect_login", args=["entra"])
+    else:
+        url = reverse("login" if auth.key_login_allowed() else "account_login")
+    if request.method == "GET" and not request.headers.get("HX-Request") and request.path != "/":
+        url += "?" + urlencode({"next": request.get_full_path()})
+    return redirect(url)
+
+
 def login_required(view):
     @functools.wraps(view)
     def wrapper(request, *args, **kwargs):
         user = auth.current_user(request)
         if not user:
-            return redirect("login" if auth.key_login_allowed() else "account_login")
+            return _to_sign_in(request)
         request.appuser = user
         return view(request, *args, **kwargs)
 
